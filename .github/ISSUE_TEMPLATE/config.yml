@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Setup and configuration docs
+    url: https://github.com/KanakaSoftware/Velora/blob/main/backend/README.md
+    about: Sign-in, databases, model providers, local models, storage and securing a deployment.

@@ -1,0 +1,51 @@
+[project]
+name = "velora-backend"
+version = "1.0.0"
+description = "Add your description here"
+readme = "README.md"
+license = "AGPL-3.0-only"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.13",
+    "asyncpg>=0.29",
+    "authlib>=1.7.2",
+    "cryptography>=42",
+    "fastapi>=0.111.0",
+    "google-adk[db]==2.11.0",
+    "httpx>=0.28.1",
+    "itsdangerous>=2.2.0",
+    # Models saved in Settings and provider/model names (ADK needs 1.84+; 1.82.7 and 1.82.8 were compromised)
+    "litellm>=1.84,!=1.82.7,!=1.82.8",
+    "obstore>=0.8",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.14.1",
+    "pyjwt>=2.15.1",
+    "pypdf>=5.0",
+    "python-docx>=1.1.0",
+    "python-dotenv>=1.0.1",
+    "sqlalchemy[asyncio]>=2.0",
+    "structlog>=26.1.0",
+    "uvicorn[standard]>=0.29.0",
+]
+
+[project.optional-dependencies]
+# Claude on Google Cloud (bare claude-… names)
+vertex-claude = ["anthropic[vertex]"]
+# Database drivers other than PostgreSQL (SQL Server also needs Microsoft's ODBC driver)
+mysql = ["aiomysql"]
+sqlite = ["aiosqlite"]
+mssql = ["aioodbc"]
+oracle = ["oracledb"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+# One event loop for the whole test session: the app's engine pool and ADK's
+# session service are created once and bound to the loop that first uses them.
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"

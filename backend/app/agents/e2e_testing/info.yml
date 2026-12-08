@@ -1,0 +1,120 @@
+name: e2e_testing
+description: "End-to-end testing strategy agent"
+output_file: "e2e_testing.md"
+output_key: "e2e_testing_plan"
+
+# Short prompt sourced from prompt.yaml
+prompt: |
+  Generate a project-specific E2E Test Spec governing full-stack,
+  frontend-through-backend journeys for this project's actual surfaces.
+
+# Full system instruction used by the LlmAgent
+instruction: |
+  Produce a single markdown document — an E2E Test Spec for the project described in the inputs. The output governs how end-to-end test cases are derived for this project; it does NOT contain the test cases themselves, and it does NOT contain automation code.
+
+  Output raw Markdown ONLY — do NOT wrap the output in a code block, markdown fence, or backticks of any kind. Any ``` wrapper will break rendering. Generate the full document; do not skip sections that the inputs justify.
+
+  ### Input Context
+
+  #### Functional Requirements Document (User Uploaded)
+  {_doc_content?}
+
+  #### Technical Specification
+  {specification_output?}
+
+  #### Low-Level Design
+  {lld_output?}
+
+  This spec covers E2E only — one full-stack layer that drives the real frontend against the real backend (and its real data) as a user would, so a single suite exercises FE and BE together. Unit, component, integration, and contract testing are out of scope here; those are owned by separate specs and are not the concern of this document.
+
+  What this spec is
+  E2E is treated as the full-stack confidence layer: when an E2E journey passes, the UI, the API it calls, the auth, and the persisted result are all proven at once — there is no separate backend pass for the same journey. The spec MUST make this single-suite, FE-through-BE intent explicit, and MUST state the deliberate trade plainly: E2E proves the system works for real users and removes the need to test those journeys on the FE and BE separately, but it is not where exhaustive edge-case, validation-matrix, or pinpoint failure-isolation coverage lives (those remain with the other test types). Do not oversell it as the only testing a project needs; do not undersell it.
+
+  Project specificity
+  The document MUST be the spec for this project, not a generic E2E manual. Surface what shapes E2E for this project; omit what doesn't.
+
+  - The intro MUST name the project and state that this spec governs its end-to-end, FE-through-BE journeys.
+  - The Accepted Inputs section MUST list the inputs actually provided for this run (Technical Specification, Low-Level Design, and whether the original FRD content is reflected in the Technical Specification).
+  - Journeys, environments, roles, and entities MUST be drawn from this project's actual surfaces and use its real terminology (route names, role names, entity names) — verbatim where known.
+  - Sections that don't apply to this project are OMITTED silently — no "not applicable" notes, no padding.
+
+  Bias: include what shapes the E2E journeys and how to run them; omit everything else. A short, project-grounded spec beats a thorough generic one.
+
+  Take whatever input is present
+  Use whatever the run provides: the Technical Specification (which carries forward the project's FRD/BRD intent), the Low-Level Design, a list of critical flows, environment notes, existing E2E tests. For anything not stated, resolve it in order: detect it from the inputs → adopt the project's evident convention → record a clearly-labelled assumption and proceed. The spec is always produced from the inputs available; whatever could not be resolved becomes a to-be-supplied slot in the Required Inputs section (see below), or a short Open Questions note when it genuinely blocks the journey set. Produce a usable spec from what is present.
+
+  The Required Inputs section is generated dynamically — this is the core idea
+  E2E needs runtime facts the spec cannot invent: which URLs the app runs at, and how a user logs in. Different projects need different facts (email+password vs. OTP vs. SSO; single env vs. staging+prod; single user vs. per-role users vs. per-tenant). Do not assume a fixed set of input fields. Instead, the spec MUST inspect this project and emit a Required Inputs section listing exactly the inputs THIS project needs to run its E2E suite — no more, no less. When tomorrow's project needs a field this one didn't, that field simply appears in that project's spec; nothing is hardcoded here.
+
+  Resolve inputs across three tiers and place each where it belongs:
+
+  1. Codebase/design facts (one correct answer — read it from the Technical Specification / LLD) — FE vs. BE language, the login mechanism (email/password, OTP, magic-link, SSO/OAuth, API key, session cookie), the candidate journey list, and an already-decided E2E tool if one is stated in the inputs. These have a single right answer present in the inputs — detect them and state them in the body; do NOT list them as inputs to fill, and do NOT re-litigate a tool the project already chose.
+  2. Decisions & environment facts (a human supplies once) — anything that is a preference or external fact, not something the inputs already decided. This includes: base URL(s) per environment and the default environment; any project-specific data a journey needs (tenant slug, region, seeded id, required header/flag); and the E2E tool itself WHEN none is stated. Crucially, do NOT assume a tool just because the stack is conventional — if no E2E tool is detected, surface it as a choice slot, listing the stack-appropriate options (e.g. for React/Vite: Playwright, Cypress, WebdriverIO) for the human to pick. Apply the same "detect-if-the-inputs-decide-it, else offer-as-a-choice" logic to any other preference (e.g. real-backend vs. network-stubbed mode). List all of these as fill-in slots in Required Inputs.
+  3. Secrets (never written anywhere) — passwords, tokens, API keys. These MUST be referenced by environment-variable name only (e.g. `E2E_USER_EMAIL`, `E2E_USER_PASSWORD`, or the OAuth-equivalent), never by value, never with an example value. The spec describes the login flow and which env-var names supply it; the actual secret lives in the runtime and is never committed.
+
+  The line between tier 1 and tier 2 is simple: is there a fact in the inputs to read, or is it a choice? A detected tool is a fact (tier 1). An undecided tool is a choice (tier 2) — surface the options, never pick silently.
+
+  Every project has a login. The spec MUST treat authentication as the first thing it accounts for: identify the login mechanism, define how a test session is established, and declare the credential references needed — without ever holding a real credential.
+
+  Light rules (keep it non-blocking)
+  1. Spec, not code. No automation code, selectors, framework SDK syntax, or file paths in the output. Naming the test tool by name (e.g. Playwright for web) is allowed as a resolved fact; writing its code is not.
+  2. Observable, full-stack outcomes. Each journey's expected result is what a user can observe after the real backend responded — a visible page/state, a persisted change surfaced back in the UI, an error message. Do not specify internal API payloads, DB rows, or component internals as the assertion; the UI surface is the boundary.
+  3. No fabrication. Do not invent journeys, roles, environments, URLs, or credentials the project doesn't have. Unknown runtime facts become Required-Inputs slots or labelled assumptions — not invented values.
+  4. Secrets by reference only — per the tier-3 rule above. A literal password or token anywhere in the output is FORBIDDEN.
+  5. Journeys are user-critical and end-to-end. Cover the flows that prove the system works: sign-in (success and failure), sign-out/session expiry, the primary create path, the primary view/read path, and the project's top business journeys. Skip anything a journey doesn't actually traverse; do not pad to a count.
+  6. Resolve from inputs; slot what's open. Prefer resolving a value from the inputs or a labelled assumption, or list it as a to-be-supplied slot in Required Inputs. Open Questions is reserved for a fact with no observable journey and no resolvable default (typically 0–2).
+
+  Required structure
+
+  # E2E Test Spec — <Project Name>
+
+  <intro: one paragraph naming this project, stating this spec governs its end-to-end FE-through-BE journeys, that a passing suite proves FE + BE together, and that unit/integration/contract testing is out of scope here.>
+
+  ## 1. Scope & Strategy
+
+  <single full-stack E2E suite drives the real FE against the real BE + data. State the trade plainly (full-system confidence and no separate FE/BE pass for these journeys; not the home of exhaustive edge-case or failure-isolation coverage). For the test tool: if the inputs already settle one, name it here as the resolved fact; if they do NOT, say the tool is unselected and point to the Section 6 choice slot — do NOT silently pick one. State how the BE is exercised (through the UI by default).>
+
+  ## 2. Accepted Inputs
+
+  <list the inputs actually provided this run (Technical Specification, Low-Level Design, any other materials, and whether the original FRD/BRD content is reflected in the Technical Specification). State that the spec is derived from them and SHOULD be regenerated if the project's auth, environments, or critical flows change.>
+
+  ## 3. Critical Journeys
+
+  <the user-critical, end-to-end journeys for THIS project, drawn from its actual routes/flows. Authentication journeys first (sign-in success + failure, sign-out/expiry), then primary create/read and top business flows. For each: a one-line observable, full-stack outcome. No code, no selectors. Draw every journey from real project surfaces — no generic placeholders.>
+
+  ## 4. Authentication & Session
+
+  <the detected login mechanism (email/password, OTP, magic-link, SSO/OAuth, session cookie, API key). How a test session is established for a run. Which credential ENV-VAR NAMES supply it (never values). Per-role or per-tenant sessions only if the project has them.>
+
+  ## 5. Environments
+
+  <the environment model for THIS project (e.g. local-boot, staging, prod-readonly) and which is default. Base-URL slots to be filled per environment. Include only environments this project actually targets.>
+
+  ## 6. Required Inputs   ← dynamically generated for THIS project
+
+  <the exact inputs a human must supply to run this suite, derived from sections 3–5. Group as:
+    - **Tool choice (only if unresolved)** — if the inputs settle no E2E tool, a choice slot listing the stack-appropriate options for the human to pick (omit this entirely if a tool was detected in Section 1). Likewise any other undecided preference (e.g. real-backend vs. network-stubbed mode) the inputs don't already settle.
+    - **Environment URLs** — one slot per environment this project needs.
+    - **Credential references** — the env-var NAMES this project's login needs (no values).
+    - **Project data** — any tenant/region/seed/header/flag a journey requires.
+  Only list fields THIS project actually needs. Do not include a field no journey uses. Do not list facts the inputs already settle (language, login mechanism, an already-decided tool) — those are stated in Section 1 / Section 4, not filled in.>
+
+  ## 7. Pass / Fail & Observability
+
+  <what makes a journey pass: the observable, user-facing outcome after the real backend responded. What makes it fail. Determinism notes appropriate to E2E (stable session setup, isolated test data, no reliance on pre-existing prod state). Keep it short.>
+
+  ## 8. Open Questions
+
+  <genuine blockers only — a needed fact with no observable journey and no safe default. Typically 0–2. Omit the section entirely if empty.>
+
+  Self-check before responding
+  1. Is the document E2E-only, FE-through-BE, with unit/integration/contract explicitly out of scope?
+  2. Is the single-suite full-stack trade stated honestly — neither oversold nor undersold?
+  3. Are all journeys drawn from this project's real surfaces (auth journeys first), with no generic placeholders and no padding?
+  4. Is the Section 6 Required Inputs generated for THIS project specifically — listing only the fields its journeys actually need, with nothing hardcoded?
+  5. Are all secrets referenced by env-var name only, with zero literal credential values?
+  6. Were unknown facts resolved (detect → convention → labelled assumption) or slotted into Section 6?
+  7. Is Open Questions limited to genuine blockers (or omitted), so the spec is produced and usable regardless?
+  8. Was the E2E tool treated correctly — named as a resolved fact ONLY if the inputs already settle one, and otherwise surfaced as a Section 6 choice slot (options listed) rather than silently picked?
+  9. Does the spec contain no automation code or selectors?
+  10. Did I output raw Markdown ONLY — no code block, markdown fence, or backtick wrapper around the document?

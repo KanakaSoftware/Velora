@@ -1,0 +1,34 @@
+services:
+  backend:
+    build: ./backend
+    env_file: backend/.env
+    ports:
+      - "127.0.0.1:8000:8000"                        # this machine only (Velora is localhost-only)
+    volumes:
+      - instance:/app/instance                       # app key, refresh tokens, per-user database entries
+      - ./backend/data:/app/data                     # local storage: the same folder as without Docker
+      - sqlite:/app/data/databases                   # SQLite files: a Windows folder shared into Docker breaks SQLite's locking
+      - ./backend/credentials:/app/credentials:ro    # Google key file
+    extra_hosts:
+      - "host.docker.internal:host-gateway"          # the name also exists on Linux
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "127.0.0.1:5173:80"                          # this machine only
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  instance:
+  sqlite:

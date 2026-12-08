@@ -1,0 +1,46 @@
+# ── Node / Frontend ──────────────────────────────────────────────────
+node_modules/
+dist/
+*.tsbuildinfo
+
+# ── Secrets ──────────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+service-account.json
+*.service-account.json
+backend/credentials/
+
+# ── ADK local session databases ──────────────────────────────────────
+.adk/
+
+# ── Python / Backend ─────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+*.so
+
+# ── IDE / OS ──────────────────────────────────────────────────────────
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/settings.json
+
+# ── Logs ──────────────────────────────────────────────────────────────
+*.log
+logs/
+**/tests/test_samples
+# ── Local file storage (default STORAGE_URL) ─────────────────────────
+backend/data/
+# ── Database and key saved in Settings (CONFIG_PATH) ──────────────────
+backend/instance/
