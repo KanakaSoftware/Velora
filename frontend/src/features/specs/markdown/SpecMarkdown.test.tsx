@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import mermaid from 'mermaid';
 import { DIAGRAM_ZOOM, SPECS_COPY } from '../constants';
@@ -130,7 +130,8 @@ describe('SpecMarkdown', () => {
     await clickZoom(user, zoomOut);
     await clickZoom(user, zoomOut);
     expect(within(dialog).getByText(SPECS_COPY.zoomLevel(0.5))).toBeInTheDocument();
-    expect(zoomOut).toBeDisabled();
+    // The label rounds, so it can read 50% before the animation's last frame lands on the minimum.
+    await waitFor(() => expect(zoomOut).toBeDisabled());
   });
 
   // jsdom has no layout, so the scrolling itself is checked in the app.

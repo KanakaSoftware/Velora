@@ -488,7 +488,7 @@ async def test_repo_char_limit(api, from_settings, provider, monkeypatch, fake_s
         async with llm.model_scope():
             assert llm.repo_char_limit() == 64_000
 
-    async def clone(clone_url, dest, branch):
+    async def clone(clone_url, dest, branch, token=None):
         Path(dest).mkdir(parents=True)
         for n in range(20):
             (Path(dest) / f"module_{n:02}.py").write_text("x" * 5_000)

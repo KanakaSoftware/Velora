@@ -216,6 +216,17 @@ If **Test connection** fails, its message says whether the bucket wasn't found (
 uv run pytest
 ```
 
-Database tests run against `TEST_DATABASE_URL`, a separate Postgres database (create it first, e.g.
-`createdb velora_test`). They are skipped when it isn't set. Tests that call Gemini are skipped
-unless `GOOGLE_API_KEY` is set.
+Database tests run against `TEST_DATABASE_URL`, a separate, empty Postgres database: the tests drop their
+tables when they finish, so never point it at a database you care about. They are skipped when it isn't set.
+The quickest way is Docker (port 5433, so it doesn't clash with a Postgres already on 5432; next time run
+`docker start velora-test-db`):
+
+```bash
+docker run -d --name velora-test-db -p 5433:5432 \
+  -e POSTGRES_USER=velora -e POSTGRES_PASSWORD=test-db-pass -e POSTGRES_DB=velora_test postgres:16
+```
+
+Then set `TEST_DATABASE_URL=postgresql+asyncpg://velora:test-db-pass@localhost:5433/velora_test` in `.env`.
+With your own Postgres, create the database instead (e.g. `createdb velora_test`).
+
+Tests that call Gemini are skipped unless `GOOGLE_API_KEY` is set.

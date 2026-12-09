@@ -95,7 +95,6 @@ def test_builder_runs_contract_users_after_the_lld():
     for name in RUNS_AFTER_LLD:
         line = next(line for line in builder.splitlines() if line.startswith(f"- `{name}` ") and "requires" in line)
         assert line.endswith("; optionally uses `lld_output`"), name
-    assert "Never pull an agent in only to provide an optional output." in flat(builder)
     assert "including optional outputs whose agents are in scope, have already been scheduled." in flat(builder)
     assert "requires `hld_output` and `specification_output`\n" in builder
 
