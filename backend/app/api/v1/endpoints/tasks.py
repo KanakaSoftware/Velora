@@ -255,7 +255,7 @@ async def finalize_tasks(run: OwnedRunDep, db: DbDep):
         await db.refresh(run)
         if run.status != RunStatus.TASKS_DRAFT:
             raise _conflict("There is no task draft to save.")
-        storage = await get_storage()
+        storage = await get_storage(db)
         if storage is None:
             raise RuntimeError("Document storage is not configured.")
 
@@ -328,7 +328,7 @@ async def export_tasks(run: OwnedRunDep, db: DbDep):
     row = await run_documents.get_version(db, run.session_id, TASKS_KEY, run.final_list_no)
     if row is None:
         raise not_found()
-    storage = await get_storage()
+    storage = await get_storage(db)
     if storage is None:
         raise RuntimeError("Document storage is not configured.")
     return Response(
