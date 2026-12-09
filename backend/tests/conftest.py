@@ -22,6 +22,9 @@ os.environ["SECRET_KEY"] = "test-secret-key"
 os.environ["AUTH_PROVIDER"] = "single"
 os.environ["SINGLE_USER_EMAIL"] = "owner@example.com"
 os.environ["SINGLE_USER_PASSWORD"] = "test-password"
+# Agents are built from this at import, so tests expect this Gemini name, whatever .env sets.
+# Without GOOGLE_API_KEY nothing calls the model.
+os.environ["DEFAULT_MODEL"] = "gemini-3.8-flash"
 
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402

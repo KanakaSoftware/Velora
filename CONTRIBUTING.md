@@ -41,6 +41,17 @@ Open both on `localhost`, not `127.0.0.1`, or the sign-in cookie is dropped. [ba
 
 Never commit secrets: real values in the `.env` files, Google key files (`backend/credentials/`, `service-account.json`), `backend/instance/` and `backend/data/` stay out of git.
 
+## Running the checks
+
+Pull requests must pass [CI](.github/workflows/ci.yml). Run the same checks before you push:
+
+```bash
+cd backend && uv run pytest                       # set TEST_DATABASE_URL to run the DB tests, see below
+cd ../frontend && npm run lint && npm run typecheck && npm run test && npm run build
+```
+
+The backend's database tests need `TEST_DATABASE_URL`, an empty throwaway Postgres database; [backend/README.md](backend/README.md#tests) shows how to start one. Without it those tests are skipped, so a green local run can still fail in CI.
+
 ## Branches and commits
 
 - Branch from `main` and open your pull request **against `main`**. Keep your branch up to date with `main` before asking for review.
