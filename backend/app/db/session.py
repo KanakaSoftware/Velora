@@ -23,7 +23,7 @@ logger = get_logger(__name__)
 # SQLite allows one write at a time: a write waits up to this many seconds for the lock.
 SQLITE_BUSY_TIMEOUT = 30
 # Each user database gets its own small pool.
-USER_POOL_ARGS = {"pool_size": 10, "max_overflow": 3, "pool_pre_ping": True}
+USER_POOL_ARGS = {"pool_pre_ping": True}
 CONNECT_TIMEOUT = 15  # seconds, for the first connection to a user database
 IDLE_SWEEP_SECONDS = 5 * 60
 IDLE_DISPOSE_SECONDS = 30 * 60
