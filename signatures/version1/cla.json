@@ -1,3 +1,12 @@
 {
-  "signedContributors": []
+  "signedContributors": [
+    {
+      "name": "gautamchangedia",
+      "id": 208123571,
+      "comment_id": 7547929966,
+      "created_at": "2026-12-09T10:24:43Z",
+      "repoId": 1488085129,
+      "pullRequestNo": 1
+    }
+  ]
 }
