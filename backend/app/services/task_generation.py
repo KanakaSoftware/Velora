@@ -80,7 +80,7 @@ async def _generate(run_id: str, list_no: int) -> None:
         pm_row = await run_documents.get_version(db, run_id, AGENT_OUTPUT_MAP[PM_DOC][1], None)
         if pm_row is None:
             raise TaskGenerationError(NO_PLAN_MESSAGE)
-        storage = await get_storage()
+        storage = await get_storage(db)
         if storage is None:
             raise RuntimeError("Document storage is not configured.")
         pm_markdown = (await storage.read(pm_row.storage_key)).decode("utf-8", errors="replace")

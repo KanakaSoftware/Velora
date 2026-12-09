@@ -331,7 +331,7 @@ async def get_document(
     row = await run_documents.get_version(db, run.session_id, AGENT_OUTPUT_MAP[doc][1], version)
     if row is None:
         raise not_found()
-    storage = await get_storage()
+    storage = await get_storage(db)
     if storage is None:
         raise RuntimeError("Document storage is not configured.")
     content = await storage.read(row.storage_key)

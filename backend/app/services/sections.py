@@ -77,7 +77,7 @@ def split_sections(doc: str, version: int, markdown: str) -> list[Section]:
 
 async def list_sections(db: AsyncSession, run: Run, versions: dict[str, int]) -> list[Section]:
     """Sections of each document at the given version, loaded from storage."""
-    storage = await get_storage()
+    storage = await get_storage(db)
     sections: list[Section] = []
     for doc, version in versions.items():
         row = await run_documents.get_version(db, run.session_id, AGENT_OUTPUT_MAP[doc][1], version)

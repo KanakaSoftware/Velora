@@ -11,6 +11,7 @@ import obstore.exceptions
 import obstore.store
 from cryptography.fernet import InvalidToken
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.docker_host import host_url
@@ -158,20 +159,27 @@ async def init_storage() -> None:
         logger.warning("storage.default_local_in_production", path=default_storage_path())
 
 
-async def get_storage() -> DocumentStorage:
+async def get_storage(db: AsyncSession | None = None) -> DocumentStorage:
     """The step user's storage: STORAGE_URL, else the one they saved in Settings (rebuilt when it changes), else ./data."""
     if settings.STORAGE_URL:
         return _storage
+    if db is not None:
+        return await _saved_or_default_storage(db)
+    async with session_scope() as own_db:
+        return await _saved_or_default_storage(own_db)
+
+
+async def _saved_or_default_storage(db: AsyncSession) -> DocumentStorage:
+    """get_storage's lookup of the user's saved storage, on `db`."""
     email = current_user_email()
-    async with session_scope() as db:
-        cache_key = (pinned_database()[0] or "", email)
-        updated_at = await db.scalar(
-            select(AppSetting.updated_at).where(AppSetting.user_email == email, AppSetting.name == "storage")
-        )
-        cached = _saved_storage.get(cache_key)
-        if cached is not None and cached[0] == updated_at:
-            return cached[1]
-        row = await db.get(AppSetting, (email, "storage")) if updated_at is not None else None
+    cache_key = (pinned_database()[0] or "", email)
+    updated_at = await db.scalar(
+        select(AppSetting.updated_at).where(AppSetting.user_email == email, AppSetting.name == "storage")
+    )
+    cached = _saved_storage.get(cache_key)
+    if cached is not None and cached[0] == updated_at:
+        return cached[1]
+    row = await db.get(AppSetting, (email, "storage")) if updated_at is not None else None
     if row is None:
         store = ObjectStorage(resolve_storage_url(None))
     else:
