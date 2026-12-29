@@ -55,6 +55,9 @@ describe('PromptComposer', () => {
     expect(await screen.findByText('PRD-rapid-cart.docx')).toBeInTheDocument();
     expect(screen.getByText('DOC')).toBeInTheDocument();
 
+    await user.upload(fileInput(), new File(['x'], 'scope.xlsx'));
+    expect(await screen.findByText('scope.xlsx')).toBeInTheDocument();
+
     await user.upload(fileInput(), new File(['x'], 'malware.exe'));
     expect(await screen.findByRole('alert')).toHaveTextContent(COMPOSER_COPY.rejectedFiles);
     expect(screen.queryByText('malware.exe')).not.toBeInTheDocument();

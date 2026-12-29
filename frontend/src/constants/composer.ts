@@ -14,6 +14,7 @@ export const COMPOSER_PLACEHOLDERS = [
 export const ACCEPTED_DOC_TYPES = {
   'application/msword': ['.doc'],
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
   'application/pdf': ['.pdf'],
   'text/markdown': ['.md'],
   'text/plain': ['.txt'],
@@ -33,10 +34,10 @@ export const COMPOSER_COPY = {
   send: 'Start',
   removeAttachment: 'Remove',
   dropOverlay: 'Drop files to add them',
-  rejectedFiles: 'Only .doc, .docx, .pdf, .md and .txt files can be added.',
+  rejectedFiles: 'Only .doc, .docx, .xlsx, .pdf, .md and .txt files can be added.',
   menu: {
     notes: { label: 'Paste meeting notes', hint: 'From a call, Slack or a transcript' },
-    document: { label: 'Upload an FRD or document', hint: '.docx, .pdf, .md · or drop files on the box' },
+    document: { label: 'Upload an FRD or document', hint: '.docx, .xlsx, .pdf, .md · or drop files on the box' },
     repository: { label: 'Add a repository', hint: 'Git link · public or private' },
     repositoryTaken: 'One repository per run for now',
   },
