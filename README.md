@@ -2,6 +2,7 @@
 
 **Turn business requirements into a full set of software design documents, a delivery plan and a task board, using AI agents and the model of your choice.**
 
+[![CI](https://github.com/KanakaSoftware/Velora/actions/workflows/ci.yml/badge.svg)](https://github.com/KanakaSoftware/Velora/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
 ![Node.js 20+](https://img.shields.io/badge/node-20%2B-green)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
