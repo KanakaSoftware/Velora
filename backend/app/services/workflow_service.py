@@ -37,6 +37,7 @@ from app.schemas.messages import make_feedback_entry, make_request_entry
 from app.services.git_reader import GitReadError, RepoContent, fetch_repo_content
 from app.services.storage import build_storage_key, get_storage
 from app.services.task_generation import generate_tasks_job
+from app.services.xlsx_text import extract_xlsx_images, extract_xlsx_text
 
 logger = get_logger(__name__)
 
@@ -55,14 +56,15 @@ _TEXT_EXTENSIONS = {
     ".env",
 }
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _GEMINI_NATIVE_BINARY = {
     "application/pdf", "image/png", "image/jpeg",
     "image/gif", "image/webp", "image/bmp",
 }
 
-# Images embedded in a .docx that are passed to the model (PDF isn't an image).
-_MAX_DOCX_IMAGE_BYTES = 4 * 1024 * 1024  # 4 MB per image
-_DOCX_IMAGE_MIMES = _GEMINI_NATIVE_BINARY - {"application/pdf"}
+# Images embedded in a .docx or .xlsx that are passed to the model (PDF isn't an image).
+_MAX_EMBEDDED_IMAGE_BYTES = 4 * 1024 * 1024  # 4 MB per image
+_EMBEDDED_IMAGE_MIMES = _GEMINI_NATIVE_BINARY - {"application/pdf"}
 
 # runs.error of a run whose background task was cancelled.
 CANCELLED_ERROR = "Cancelled"
@@ -164,6 +166,19 @@ def _is_docx(filename: str, mime_type: str | None) -> bool:
     return Path(filename).suffix.lower() == ".docx" or mime_type == _DOCX_MIME
 
 
+def _is_xlsx(filename: str, mime_type: str | None) -> bool:
+    return Path(filename).suffix.lower() == ".xlsx" or mime_type == _XLSX_MIME
+
+
+async def _xlsx_text_or_note(raw: bytes, filename: str) -> str:
+    """The workbook's text, or a note for the model when it can't be read."""
+    try:
+        return await asyncio.to_thread(extract_xlsx_text, raw)
+    except Exception as exc:
+        logger.error("file.xlsx_extraction_failed", filename=filename, error=str(exc), exc_info=True)
+        return f"[Could not extract text from '{filename}': {exc}]"
+
+
 def _extract_docx_text(raw: bytes, filename: str) -> str:
     """Extract paragraphs and tables from a .docx in body reading order."""
     try: # python-docx
@@ -247,9 +262,9 @@ def _extract_docx_images(raw: bytes, filename: str) -> list[tuple[bytes, str]]:
                 img_part = rel.target_part
                 img_bytes = img_part.blob
                 img_mime = img_part.content_type
-                if img_mime not in _DOCX_IMAGE_MIMES:
+                if img_mime not in _EMBEDDED_IMAGE_MIMES:
                     continue
-                if len(img_bytes) > _MAX_DOCX_IMAGE_BYTES:
+                if len(img_bytes) > _MAX_EMBEDDED_IMAGE_BYTES:
                     logger.debug(
                         "file.docx_image_skipped_too_large",
                         filename=filename,
@@ -276,6 +291,15 @@ def _extract_docx_images(raw: bytes, filename: str) -> list[tuple[bytes, str]]:
     return images
 
 
+def _xlsx_images_or_none(raw: bytes, filename: str) -> list[tuple[bytes, str]]:
+    """The workbook's model-readable images; none when it can't be read (its text extraction leaves a note)."""
+    try:
+        return extract_xlsx_images(raw, _EMBEDDED_IMAGE_MIMES, _MAX_EMBEDDED_IMAGE_BYTES)
+    except Exception as exc:
+        logger.warning("file.xlsx_image_extraction_failed", filename=filename, error=str(exc), exc_info=True)
+        return []
+
+
 async def save_uploads(
     files: list[UploadFile], user_email: str, project_id: str, session_id: str
 ) -> tuple[list[dict], list[genai_types.Part], list[dict]]:
@@ -284,7 +308,7 @@ async def save_uploads(
 
     Returns:
       - file_keys: the files Gemini reads natively, in upload order — PDFs and images
-        as {"key", "mime_type"}, and for each .docx with embedded images a
+        as {"key", "mime_type"}, and for each .docx or .xlsx with embedded images a
         {"text": label} entry followed by one {"key", "mime_type"} per image.
         A first request records this list in session state as _uploaded_file_keys,
         where the orchestrator's doc_reader picks it up.
@@ -292,7 +316,7 @@ async def save_uploads(
         unsupported type), added to the runner message.
       - attachments: {name, storage_key} of every stored file, for the chat entry.
 
-    Text files and .docx text are extracted separately by extract_text_from_files.
+    Text files, .docx and .xlsx text are extracted separately by extract_text_from_files.
     """
     storage = await get_storage()
     taken: set[str] = set()
@@ -304,6 +328,17 @@ async def save_uploads(
         if storage is None:
             raise RuntimeError("Document storage is not configured.")
         await storage.write(key, data, content_type)
+
+    async def _store_images(images: list[tuple[bytes, str]], label: str, images_dir: str) -> None:
+        """Store a document's images and list them in file_keys after their label."""
+        if not images:
+            return
+        file_keys.append({"text": label})
+        for n, (img_bytes, img_mime) in enumerate(images, start=1):
+            ext = img_mime.split("/")[-1].replace("jpeg", "jpg")
+            img_key = build_storage_key(user_email, project_id, session_id, "uploads", images_dir, f"image-{n}.{ext}")
+            await _store(img_key, img_bytes, img_mime)
+            file_keys.append({"key": img_key, "mime_type": img_mime})
 
     for upload in files:
         filename = upload.filename or "unnamed"
@@ -350,14 +385,18 @@ async def save_uploads(
                 handling="docx_text_and_image_extraction",
             )
             images = _extract_docx_images(raw, filename)
-            if images:
-                file_keys.append({"text": f"[Images from Word document '{filename}']"})
-                images_dir = f"{Path(safe_name).stem}-images"
-                for n, (img_bytes, img_mime) in enumerate(images, start=1):
-                    ext = img_mime.split("/")[-1].replace("jpeg", "jpg")
-                    img_key = build_storage_key(user_email, project_id, session_id, "uploads", images_dir, f"image-{n}.{ext}")
-                    await _store(img_key, img_bytes, img_mime)
-                    file_keys.append({"key": img_key, "mime_type": img_mime})
+            await _store_images(images, f"[Images from Word document '{filename}']", f"{Path(safe_name).stem}-images")
+        elif _is_xlsx(filename, mime_type):
+            logger.debug(
+                "file.handling",
+                filename=filename,
+                size_bytes=size_bytes,
+                mime_type=mime_type,
+                handling="xlsx_text_and_image_extraction",
+            )
+            images = await asyncio.to_thread(_xlsx_images_or_none, raw, filename)
+            # The full name keeps brd.xlsx's images apart from brd.docx's.
+            await _store_images(images, f"[Images from Excel workbook '{filename}']", f"{safe_name}-images")
         elif mime_type and mime_type in _GEMINI_NATIVE_BINARY:
             logger.debug(
                 "file.handling",
@@ -413,6 +452,7 @@ async def extract_text_from_files(files: list[UploadFile]) -> str:
     Extract text from files that can be decoded without an LLM:
       - Text files (txt, md, yaml, json, …): decoded as UTF-8
       - Word documents (.docx): parsed with python-docx
+      - Excel workbooks (.xlsx): parsed with openpyxl
 
     Rewinds each stream before reading so this can run after save_uploads.
     PDFs and images are skipped here — the orchestrator's doc_reader_agent
@@ -440,6 +480,9 @@ async def extract_text_from_files(files: list[UploadFile]) -> str:
 
         if _is_docx(filename, mime_type):
             text = _extract_docx_text(raw, filename)
+            texts.append(f"=== {filename} ===\n{text}\n=== end {filename} ===")
+        elif _is_xlsx(filename, mime_type):
+            text = await _xlsx_text_or_note(raw, filename)
             texts.append(f"=== {filename} ===\n{text}\n=== end {filename} ===")
         elif _is_text_file(filename, mime_type):
             try:

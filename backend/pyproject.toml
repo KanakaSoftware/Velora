@@ -17,6 +17,7 @@ dependencies = [
     # Models saved in Settings and provider/model names (ADK needs 1.84+; 1.82.7 and 1.82.8 were compromised)
     "litellm>=1.84,!=1.82.7,!=1.82.8",
     "obstore>=0.8",
+    "openpyxl>=3.1",
     "pydantic>=2.7.0",
     "pydantic-settings>=2.14.1",
     "pyjwt>=2.15.1",
