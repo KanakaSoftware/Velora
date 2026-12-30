@@ -103,6 +103,7 @@ async def test_uploads_are_stored_and_listed_in_session_state(api, monkeypatch, 
     ]
     resp = await api.post(f"/v1/runs/{sid}/messages", data={"message": "Build it", "target_end_date": FAR_END_DATE}, files=files, headers=auth(OWNER))
     assert resp.status_code == 200, resp.text
+    await ws._turn_tasks[sid]
 
     prefix = f"{OWNER}/{project_id}/{sid}/uploads"
     assert fake_storage.files[f"{prefix}/spec.pdf"] == (pdf, "application/pdf")

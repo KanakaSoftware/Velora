@@ -54,7 +54,8 @@ export function SpecChangesPanel({ runId, status, onClose }: Props) {
       <div ref={threadRef} className="flex-1 overflow-auto px-4.5 pt-4.5 pb-3">
         <ChangeThread
           groups={groups}
-          pending={pending}
+          // An answer is saved only once the model has read it, so a failed run may never have saved it.
+          pending={pending && { ...pending, failed: pending.failed || mode.kind === 'failed' }}
           busyLabel={busyLabel}
           awaitingAnswer={mode.kind === 'answer' && !sending && !runBlock.blocked}
           onRetry={retry}

@@ -583,6 +583,8 @@ _runner = None
 # Background agent-run tasks keyed by run ID. Only used to avoid starting a
 # second task for the same run; the run's status lives in runs.status.
 _agent_tasks: dict[str, asyncio.Task] = {}
+# Separate from _agent_tasks: a turn starts the agents while its own task is still running.
+_turn_tasks: dict[str, asyncio.Task] = {}
 
 # One request at a time per run. In-process locks suffice: the backend is a single process.
 _run_locks: dict[str, asyncio.Lock] = {}
@@ -820,24 +822,32 @@ async def _run_turn(
 async def _run_agents_background(
     session_id: str, user_email: str, sentinel_id: str, url: str | None = None, kind: str | None = None
 ) -> None:
-    """Run all agents for `user_email` on the database pinned when the job was started (`url`)."""
+    """Resume the workflow past the __AGENTS_STARTING__ sentinel and run all agents, on the database
+    pinned when the job was started (`url`)."""
+    part = create_request_input_response(
+        interrupt_id=sentinel_id,
+        response={"result": "start"},
+    )
+    content = genai_types.Content(role="user", parts=[part])
     with use_database(user_email, url, kind):
-        await _run_agents(session_id, user_email, sentinel_id)
+        await _run_background_turn(session_id, user_email, content, FailedStep.SPEC)
 
 
-async def _run_agents(session_id: str, user_email: str, sentinel_id: str) -> None:
-    """Resume the workflow past the __AGENTS_STARTING__ sentinel and run all agents.
-    On success the run ends in status_after_spec_round, failed otherwise (error "Cancelled" if cancelled)."""
-    logger.info("background_task.started", session_id=session_id, sentinel_id=sentinel_id)
+async def _run_background_turn(
+    session_id: str,
+    user_email: str,
+    message: str | genai_types.Content,
+    step: FailedStep,
+    file_parts: list[genai_types.Part] | None = None,
+    state_delta: dict | None = None,
+) -> None:
+    """run_until_pause_or_done outside a request: a failure is recorded on the run, not raised
+    (error "Cancelled" if cancelled)."""
+    logger.info("background_task.started", session_id=session_id, step=step)
     t0 = time.perf_counter()
     try:
-        part = create_request_input_response(
-            interrupt_id=sentinel_id,
-            response={"result": "start"},
-        )
-        content = genai_types.Content(role="user", parts=[part])
         async with model_scope():
-            await run_until_pause_or_done(session_id, user_email, content, FailedStep.SPEC)
+            await run_until_pause_or_done(session_id, user_email, message, step, file_parts, state_delta)
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
         logger.info("background_task.completed", session_id=session_id, elapsed_ms=elapsed_ms)
     except asyncio.CancelledError:
@@ -848,12 +858,12 @@ async def _run_agents(session_id: str, user_email: str, sentinel_id: str) -> Non
             session_id=session_id,
             elapsed_ms=elapsed_ms,
         )
-        await runs.set_failed(session_id, FailedStep.SPEC, CANCELLED_ERROR, error_code="interrupted")
+        await runs.set_failed(session_id, step, CANCELLED_ERROR, error_code="interrupted")
         raise
     except (ModelNotConfigured, ModelSettingsUnreadable) as exc:
         # model_scope couldn't load the model, so run_until_pause_or_done never ran.
         logger.error("background_task.model_unavailable", session_id=session_id, error=str(exc))
-        await runs.set_failed(session_id, FailedStep.SPEC, str(exc), error_code="model_error")
+        await runs.set_failed(session_id, step, str(exc), error_code="model_error")
     except Exception as exc:
         # Already recorded by run_until_pause_or_done; the status endpoint reports it.
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
@@ -875,6 +885,36 @@ def ensure_agents_background(session_id: str, user_email: str, sentinel_id: str)
     url, kind = pinned_database()
     _agent_tasks[session_id] = asyncio.create_task(
         _run_agents_background(session_id, user_email, sentinel_id, url, kind)
+    )
+
+
+async def _run_turn_background(
+    session_id: str,
+    user_email: str,
+    message: str | genai_types.Content,
+    file_parts: list[genai_types.Part] | None,
+    state_delta: dict | None,
+    url: str | None,
+    kind: str | None,
+) -> None:
+    """Run one Pick my Brain turn on the database pinned when it was started (`url`)."""
+    with use_database(user_email, url, kind):
+        await _run_background_turn(session_id, user_email, message, FailedStep.QNA, file_parts, state_delta)
+
+
+def start_turn_background(
+    session_id: str,
+    user_email: str,
+    message: str | genai_types.Content,
+    file_parts: list[genai_types.Part] | None = None,
+    state_delta: dict | None = None,
+) -> None:
+    """Start a Pick my Brain turn on the request's pinned database. The run must already be qna_running,
+    which is what rejects another message meanwhile."""
+    logger.info("workflow.turn.scheduling", session_id=session_id)
+    url, kind = pinned_database()
+    _turn_tasks[session_id] = asyncio.create_task(
+        _run_turn_background(session_id, user_email, message, file_parts, state_delta, url, kind)
     )
 
 
@@ -903,7 +943,7 @@ async def start_first_request(
     repo_token: str | None,
 ) -> None:
     """First message of a `created` run: setup (start_date, target_end_date, note, hours_per_point), sources,
-    the request entry, then Pick my Brain's first turn."""
+    the request entry, then Pick my Brain's first turn in the background."""
     sid, user_email = run.session_id, run.user_email
     logger.info(
         "workflow.run.first_request",
@@ -959,11 +999,10 @@ async def start_first_request(
 
     # The ADK session already exists (empty, from run creation); state_delta is
     # applied before the orchestrator runs, so doc_reader finds the files.
-    await run_until_pause_or_done(
+    start_turn_background(
         sid,
         user_email,
         effective_message,
-        FailedStep.QNA,
         file_parts=notice_parts or None,
         state_delta={
             "_uploaded_file_keys": file_keys,
@@ -973,7 +1012,7 @@ async def start_first_request(
 
 
 async def send_answer(db: AsyncSession, run: Run, answer: str) -> None:
-    """Resume the pending question with the user's answer."""
+    """Resume the pending question with the user's answer, in the background."""
     sid = run.session_id
     logger.info(
         "workflow.run.hitl_resume",
@@ -995,7 +1034,7 @@ async def send_answer(db: AsyncSession, run: Run, answer: str) -> None:
         )
         content = answer
     await runs.set_status(db, sid, RunStatus.QNA_RUNNING)
-    await run_until_pause_or_done(sid, run.user_email, content, FailedStep.QNA)
+    start_turn_background(sid, run.user_email, content)
 
 
 async def send_feedback(db: AsyncSession, run: Run, feedback: str, files: list[UploadFile]) -> None:
@@ -1031,7 +1070,7 @@ async def send_feedback(db: AsyncSession, run: Run, feedback: str, files: list[U
         f"User Feedback:\n{feedback}",
         f"UPLOADED DOCUMENT CONTENT:\n{doc_text}" if doc_text else "",
     ]))
-    await run_until_pause_or_done(
-        sid, user_email, node_input, FailedStep.QNA, file_parts=notice_parts or None,
+    start_turn_background(
+        sid, user_email, node_input, file_parts=notice_parts or None,
         state_delta={"_feedback_raw": feedback, "_feedback_has_files": bool(files)},
     )

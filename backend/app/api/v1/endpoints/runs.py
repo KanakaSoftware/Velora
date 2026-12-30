@@ -203,7 +203,8 @@ async def post_message(
     answer: Annotated[str | None, Form(description="Answer to the pending question")] = None,
     feedback: Annotated[str | None, Form(description="Feedback on the generated documents")] = None,
 ):
-    """Send the first request, an answer or feedback. The run's status decides which is accepted."""
+    """Send the first request, an answer or feedback. The run's status decides which is accepted.
+    Pick my Brain works on it in the background (qna_running); poll /status for the question."""
     run_id = run.session_id
     bind_request_context(session_id=run_id)
 

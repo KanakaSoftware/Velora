@@ -408,7 +408,7 @@ async def test_qna_turn_unexpected_error(api, monkeypatch, fake_storage):
 
     with capture_logs() as logs:
         resp = await send(api, sid, OWNER, message="Build a clinic app")
-    assert resp.status_code == 500
+    assert (resp.status_code, resp.json()["status"]) == (200, RunStatus.FAILED)
     assert safe((await load_run(sid)).error) == STEP_FALLBACK.format(ref=sid[:8])
     failed = [log for log in logs if log["event"] == "workflow.step.failed"]
     assert failed and failed[0]["error_ref"] == sid[:8] and failed[0]["run_id"] == sid

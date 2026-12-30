@@ -65,8 +65,13 @@ async def load_run(run_id: str) -> Run:
 
 
 async def send(api, run_id: str, email: str = OWNER, files=None, confirm: bool = True, **data):
-    """Post a chat message. When the reply is the final check and `confirm` is set, answer it with Yes."""
+    """Post a chat message, wait for its turn and return the run's status. When that is the final check
+    and `confirm` is set, answer it with Yes. A rejected message returns its own response."""
     resp = await api.post(f"/v1/runs/{run_id}/messages", data=first_request_dates(data), files=files, headers=auth(email))
+    if resp.is_success:
+        assert resp.json()["status"] == RunStatus.QNA_RUNNING
+        await ws._turn_tasks[run_id]
+        resp = await api.get(f"/v1/runs/{run_id}/status", headers=auth(email))
     question = resp.json().get("question") if resp.is_success else None
     if confirm and question and question.get("is_final_check"):
         return await send(api, run_id, email, answer="Yes")
@@ -443,6 +448,29 @@ async def test_concurrent_answers_one_processed_and_runs_independent(api, monkey
 
     assert kinds(await load_run(first)).count("answer") == 1
     assert kinds(await load_run(second)).count("answer") == 1
+
+
+async def test_message_returns_before_the_model_answers(api, monkeypatch):
+    release = asyncio.Event()
+
+    async def hold(_session_id):
+        await release.wait()
+
+    fake_runner(monkeypatch, question_event(), on_call=hold)
+    sid = (await make_run(api))["run_id"]
+    data = first_request_dates({"message": "Build it"})
+
+    resp = await api.post(f"/v1/runs/{sid}/messages", data=data, headers=auth(OWNER))
+    assert (resp.status_code, resp.json()["status"], resp.json()["question"]) == (200, "qna_running", None)
+
+    rejected = await send(api, sid, answer="Too early")
+    assert (rejected.status_code, rejected.json()["detail"]) == (
+        409, "Pick my Brain is still working. Try again in a moment."
+    )
+
+    release.set()
+    await ws._turn_tasks[sid]
+    assert (await load_run(sid)).status == RunStatus.QNA_WAITING
 
 
 # ── 15. stage-2 document storage path ─────────────────────────────────────────

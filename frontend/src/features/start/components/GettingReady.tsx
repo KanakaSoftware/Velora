@@ -25,6 +25,7 @@ const PHASE_BY_STATE: Record<StartState['phase'], ProgressPhase> = {
   unreadable: 'error',
   blocked: 'error',
   failed: 'error',
+  runFailed: 'error',
 };
 
 interface Props {

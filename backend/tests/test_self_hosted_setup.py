@@ -388,6 +388,7 @@ async def test_provider_mapping_and_failed_test(api, from_settings, provider):
         assert isinstance(model, LiteLlm) and model.model == name
         args = model._additional_args
         assert (args.get("api_key"), args.get("api_base"), args["num_retries"]) == (sent_key, api_base, 6)
+        assert args["timeout"] == 600
 
     other = await check(api, "model", {"provider": "other", "model": "no-slash", "api_key": "k"})
     assert other.status_code == 422

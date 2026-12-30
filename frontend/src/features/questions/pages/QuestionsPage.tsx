@@ -9,6 +9,7 @@ import { latestError } from '@/features/runs/lib/latestError';
 import { useConflictDetail } from '@/features/settings/hooks/useConflictDetail';
 import { useRunRequirement } from '@/features/settings/hooks/useRunRequirement';
 import { routes } from '@/routes/paths';
+import type { ChatEntry } from '@/types/api';
 import { AnsweredHistory, type HistoryItem } from '../components/AnsweredHistory';
 import { CompleteCard } from '../components/CompleteCard';
 import { QuestionCard } from '../components/QuestionCard';
@@ -19,7 +20,7 @@ import { stageOneQna, type AnsweredPair } from '../lib/stageOneQna';
 
 /** An answer sent from this page that the messages haven't caught up with yet. */
 interface Submitted {
-  seq: number;
+  question: ChatEntry;
   text: string;
 }
 
@@ -51,7 +52,9 @@ export default function QuestionsPage() {
   );
   const stage = stages.find((view) => view.stage === 'questions');
   const isReadingAnswer = (status?.status ?? run.status) === 'qna_running' && run.current_stage_no === 1;
-  const awaitingMessages = submitted !== null && pending?.seq === submitted.seq;
+  const awaitingMessages = submitted !== null && pending?.seq === submitted.question.seq;
+  // The backend saves the answer only once the model has read it.
+  const unsaved = submitted && !answered.some(({ question }) => question.seq === submitted.question.seq) ? submitted : null;
   const reading = sending || isReadingAnswer || awaitingMessages;
   const specsPath = routes.runStage(run.project_id, run.run_id, 'specs');
 
@@ -59,7 +62,7 @@ export default function QuestionsPage() {
     if (!pending) return;
     const { seq } = pending;
     setSubmitError(null);
-    setSubmitted({ seq, text });
+    setSubmitted({ question: pending, text });
     try {
       await sendMessage({ runId: run.run_id, body: { answer: text } }).unwrap();
       clearAnswerDraft(run.run_id, seq);
@@ -75,8 +78,8 @@ export default function QuestionsPage() {
     answer: pair.answer.content,
     notes: notesOf(pair),
   }));
-  if (submitted && pending?.seq === submitted.seq) {
-    history.unshift({ key: submitted.seq, question: pending.content, answer: submitted.text, notes: [] });
+  if (unsaved) {
+    history.unshift({ key: unsaved.question.seq, question: unsaved.question.content, answer: unsaved.text, notes: [] });
   }
 
   function renderCurrent() {
