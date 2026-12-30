@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ErrorBanner } from '@/components/common/ErrorBanner';
 import { Button } from '@/components/ui/button';
+import { ErrorEntryBanner } from '@/features/runs/components/ErrorEntryBanner';
 import { START_COPY } from '../constants';
 import type { StartState } from '../hooks/useStartProject';
 
@@ -68,6 +69,7 @@ export function StartResult({ state, questionsPath, specsPath, detailOnStep, onR
       <ErrorBanner className="mt-3.5" message={state.detail} action={editSources} />
     );
   }
+  if (state.phase === 'runFailed') return <ErrorEntryBanner className="mt-3.5" entry={state.error} />;
   if (state.phase === 'failed' || state.phase === 'blocked') {
     return (
       <ErrorBanner

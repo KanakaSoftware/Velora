@@ -152,6 +152,8 @@ isn't the JSON the app expects. Such a run fails with "The AI model's reply coul
 - **Size:** 7B or larger. Smaller models connect fine but often fail to produce usable replies.
 - **Context:** at least 16k tokens. Ollama's default is smaller and cuts longer prompts off without an error. Set
   `OLLAMA_CONTEXT_LENGTH=16384` (or more) for the Ollama server, or `PARAMETER num_ctx 16384` in a Modelfile.
+- **Speed:** each attempt at a model call may take up to 10 minutes. Set `MODEL_TIMEOUT_SECONDS` in `.env` to allow
+  more.
 
 For Ollama, **Test connection** in Settings checks these, using the model details Ollama reports. It returns
 `warnings` when the model lacks tools, is a thinking model, is under 7B, or has a small or unknown context. These are

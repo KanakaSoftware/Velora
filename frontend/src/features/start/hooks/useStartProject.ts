@@ -1,8 +1,11 @@
+import { skipToken } from '@reduxjs/toolkit/query/react';
 import { useRef, useState } from 'react';
 import { useCreateProjectMutation, useCreateRunMutation } from '@/features/projects/api/projectsApi';
-import { useSendMessageMutation } from '@/features/runs/api/messagesApi';
+import { useGetMessagesQuery, useSendMessageMutation } from '@/features/runs/api/messagesApi';
+import { useRunStatus } from '@/features/runs/hooks/useRunStatus';
+import { latestError } from '@/features/runs/lib/latestError';
 import { useConflictDetail } from '@/features/settings/hooks/useConflictDetail';
-import type { RunMessageResponse } from '@/types/api';
+import type { ChatEntry, RunStatus } from '@/types/api';
 import type { Attachment } from '@/types/attachments';
 import { buildMessageBody, runNote } from '../lib/buildRequests';
 import { isUnprocessable } from '../lib/unprocessable';
@@ -26,7 +29,12 @@ export type StartState =
   | { phase: 'unreadable'; detail: string }
   /** 409: a setting the run needs is missing or unreadable. */
   | { phase: 'blocked'; detail: string }
-  | { phase: 'failed' };
+  | { phase: 'failed' }
+  /** The run failed after its first message was accepted, so it can't be retried. */
+  | { phase: 'runFailed'; error: ChatEntry };
+
+/** `sent`: the first message was accepted and the run's own status says what happens next. */
+type RequestState = StartState | { phase: 'sent'; runId: string };
 
 interface Ids {
   projectId: string;
@@ -35,7 +43,7 @@ interface Ids {
   runNumber: number;
 }
 
-function destinationOf({ status }: RunMessageResponse): 'questions' | 'specs' | null {
+function destinationOf(status: RunStatus | undefined): 'questions' | 'specs' | null {
   if (status === 'qna_waiting') return 'questions';
   return status === 'generating_spec' || status === 'spec_ready' ? 'specs' : null;
 }
@@ -43,17 +51,30 @@ function destinationOf({ status }: RunMessageResponse): 'questions' | 'specs' | 
 /**
  * Creates the project, its run and the first message, in that order; the run's dates, note and point value go with
  * the first message. `start` again after a failure repeats only the calls that haven't succeeded. The
- * chain isn't tied to the page, so leaving it lets the request finish. With `existingProjectId`
- * (New run) the project step is skipped.
+ * chain isn't tied to the page, so leaving it lets the request finish. The backend then works in the
+ * background, and the run's status is followed until the first question. With `existingProjectId` (New run) the
+ * project step is skipped.
  */
 export function useStartProject(existingProjectId?: string) {
   const [createProject] = useCreateProjectMutation();
   const [createRun] = useCreateRunMutation();
   const [sendMessage] = useSendMessageMutation();
   const readConflict = useConflictDetail();
-  const [state, setState] = useState<StartState>({ phase: 'idle' });
+  const [state, setState] = useState<RequestState>({ phase: 'idle' });
   const [ids, setIds] = useState<Partial<Ids>>({ projectId: existingProjectId });
   const created = useRef<Partial<Ids>>({ projectId: existingProjectId });
+
+  const sentRunId = state.phase === 'sent' ? state.runId : skipToken;
+  const runStatus = useRunStatus(sentRunId).data?.status;
+  const messages = useGetMessagesQuery(runStatus === 'failed' ? sentRunId : skipToken);
+
+  function followRun(): StartState {
+    const destination = destinationOf(runStatus);
+    if (destination) return { phase: 'done', destination };
+    if (runStatus !== 'failed' || messages.isLoading) return { phase: 'running' };
+    const error = latestError(messages.data?.messages ?? []);
+    return error ? { phase: 'runFailed', error } : { phase: 'failed' };
+  }
 
   async function ensureRun({ name }: StartInput): Promise<Ids> {
     if (!created.current.projectId) {
@@ -80,9 +101,8 @@ export function useStartProject(existingProjectId?: string) {
         hoursPerPoint: input.hoursPerPoint,
       };
       const body = buildMessageBody(input.text, input.attachments, setup);
-      const response = await sendMessage({ runId, body }).unwrap();
-      const destination = destinationOf(response);
-      setState(destination ? { phase: 'done', destination } : { phase: 'failed' });
+      await sendMessage({ runId, body }).unwrap();
+      setState({ phase: 'sent', runId });
     } catch (error) {
       const isMessageStep = Boolean(created.current.runId);
       if (isMessageStep && isUnprocessable(error)) return setState({ phase: 'unreadable', detail: error.data.detail });
@@ -91,5 +111,5 @@ export function useStartProject(existingProjectId?: string) {
     }
   }
 
-  return { state, ids, start };
+  return { state: state.phase === 'sent' ? followRun() : state, ids, start };
 }

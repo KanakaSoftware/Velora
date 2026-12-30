@@ -68,7 +68,7 @@ def test_build_model_by_name(monkeypatch):
         monkeypatch.setattr(settings, "DEFAULT_MODEL", name)
         model = llm.build_model()
         assert isinstance(model, LiteLlm) and model.model == name
-        assert model._additional_args["num_retries"] == 6
+        assert (model._additional_args["num_retries"], model._additional_args["timeout"]) == (6, 600)
 
     monkeypatch.setattr(settings, "DEFAULT_MODEL", "not-a-real-model")
     with pytest.raises(ValueError):

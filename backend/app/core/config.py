@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,8 @@ class Settings(BaseSettings):
     DEFAULT_MODEL: str | None = None
     # Cap on a repository bundle sent to the model; unset = sized from the model's context
     REPO_MAX_TOTAL_CHARS: int | None = None
+    # Longest wait for one answer from a LiteLLM model; raise it for a slow local model
+    MODEL_TIMEOUT_SECONDS: int = Field(default=600, gt=0)
 
     # Database (any SQLAlchemy async URL), shared by our models and ADK sessions; unset = saved in Settings
     DATABASE_URL: str | None = None

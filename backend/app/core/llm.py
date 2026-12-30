@@ -107,7 +107,9 @@ def build_saved_model(data: dict, secrets: dict) -> "LiteLlm":
     """The LiteLlm for a model section; keys go to the model object, never to the environment."""
     from google.adk.models.lite_llm import LiteLlm
 
-    return LiteLlm(**litellm_args(data, secrets), num_retries=RETRY_ATTEMPTS - 1)
+    return LiteLlm(
+        **litellm_args(data, secrets), num_retries=RETRY_ATTEMPTS - 1, timeout=settings.MODEL_TIMEOUT_SECONDS
+    )
 
 
 async def load_saved_model() -> _StepModel:
@@ -174,7 +176,7 @@ def build_model() -> BaseLlm:
     if "/" in name:
         from google.adk.models.lite_llm import LiteLlm  # imports litellm, which is slow to load
 
-        return LiteLlm(model=name, num_retries=RETRY_ATTEMPTS - 1)
+        return LiteLlm(model=name, num_retries=RETRY_ATTEMPTS - 1, timeout=settings.MODEL_TIMEOUT_SECONDS)
     model = LLMRegistry.new_llm(name)  # ADK's own class; raises ValueError for an unknown name
     if hasattr(model, "retry_options"):  # classes that accept retry settings
         model.retry_options = genai_types.HttpRetryOptions(
