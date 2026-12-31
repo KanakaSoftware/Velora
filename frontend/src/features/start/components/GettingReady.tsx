@@ -23,6 +23,7 @@ const PHASE_BY_STATE: Record<StartState['phase'], ProgressPhase> = {
   running: 'running',
   done: 'done',
   unreadable: 'error',
+  filesRefused: 'error',
   blocked: 'error',
   failed: 'error',
   runFailed: 'error',

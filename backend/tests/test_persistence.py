@@ -13,7 +13,7 @@ from app.db.session import session_scope
 from app.orchestrator.orchestrator import _save_document_version
 from app.repositories import run_documents, runs
 from app.services import workflow_service as ws
-from tests.support import FAR_END_DATE, auth, create_project, create_run, question_event, requires_db
+from tests.support import FAR_END_DATE, auth, create_project, create_run, question_event, requires_db, text_pdf
 
 pytestmark = requires_db
 
@@ -96,7 +96,7 @@ async def test_uploads_are_stored_and_listed_in_session_state(api, monkeypatch, 
     calls = fake_runner(monkeypatch, question_event())
     run = await make_run(api)
     sid, project_id = run["run_id"], run["project_id"]
-    pdf = b"%PDF-1.4 fake pdf"
+    pdf = text_pdf("Opening hours")
     files = [
         ("files", ("spec.pdf", pdf, "application/pdf")),
         ("files", ("brd.docx", docx_with_image(), "application/octet-stream")),
@@ -108,13 +108,13 @@ async def test_uploads_are_stored_and_listed_in_session_state(api, monkeypatch, 
     prefix = f"{OWNER}/{project_id}/{sid}/uploads"
     assert fake_storage.files[f"{prefix}/spec.pdf"] == (pdf, "application/pdf")
     assert f"{prefix}/brd.docx" in fake_storage.files
-    assert fake_storage.files[f"{prefix}/brd-images/image-1.png"][1] == "image/png"
+    assert fake_storage.files[f"{prefix}/brd.docx-images/image-1.png"][1] == "image/png"
 
     # The file list goes to the session through state_delta, not as binary message parts.
     assert calls[0]["state_delta"] == {"_uploaded_file_keys": [
-        {"key": f"{prefix}/spec.pdf", "mime_type": "application/pdf"},
-        {"text": "[Images from Word document 'brd.docx']"},
-        {"key": f"{prefix}/brd-images/image-1.png", "mime_type": "image/png"},
+        {"key": f"{prefix}/spec.pdf", "mime_type": "application/pdf", "name": "spec.pdf", "standalone": True},
+        {"text": "[Images from Word document 'brd.docx']", "standalone": False},
+        {"key": f"{prefix}/brd.docx-images/image-1.png", "mime_type": "image/png", "name": "brd.docx", "standalone": False},
     ], "codebase_content": ""}
     message = calls[0]["new_message"]
     assert all(part.inline_data is None for part in message.parts)

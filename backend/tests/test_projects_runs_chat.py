@@ -25,6 +25,7 @@ from tests.support import (
     question,
     question_event,
     requires_db,
+    text_pdf,
 )
 
 pytestmark = requires_db
@@ -392,19 +393,19 @@ async def test_pdf_key_in_state_before_orchestrator(api, monkeypatch, fake_stora
     seen: list = []
     original = orch._restore_file_parts
 
-    async def spy(ctx):
-        seen.append(ctx.state.get("_uploaded_file_keys"))
-        return await original(ctx)
+    async def spy(entries):
+        seen.append(entries)
+        return await original(entries)
 
     monkeypatch.setattr(orch, "_restore_file_parts", spy)
     run = await make_run(api)
     sid = run["run_id"]
 
-    resp = await send(api, sid, message="Build it", files=[("files", ("spec.pdf", b"%PDF-1.4 fake", "application/pdf"))])
+    resp = await send(api, sid, message="Build it", files=[("files", ("spec.pdf", text_pdf("Opening hours"), "application/pdf"))])
 
     assert resp.status_code == 200, resp.text
     pdf_key = f"{OWNER}/{run['project_id']}/{sid}/uploads/spec.pdf"
-    assert seen[0] == [{"key": pdf_key, "mime_type": "application/pdf"}]
+    assert seen[0] == [{"key": pdf_key, "mime_type": "application/pdf", "name": "spec.pdf", "standalone": True}]
     assert models["doc_reader"].calls == 1
 
 

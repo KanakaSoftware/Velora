@@ -16,7 +16,7 @@ from app.judge.schemas import JudgeVerdict
 from app.orchestrator import orchestrator as orch
 from app.orchestrator.planner import AGENT_REGISTRY
 from app.services import workflow_service as ws
-from tests.support import DONE, JUDGE_PASS, fake_models, intent, question, requires_db, requires_gemini
+from tests.support import DONE, JUDGE_PASS, fake_models, intent, question, requires_db, requires_gemini, text_pdf
 from tests.test_projects_runs_chat import OWNER, good_repo, load_run, make_run, send, wait_agents
 from tests.test_reply_handling import inputs
 
@@ -49,7 +49,7 @@ def instruction(request) -> str:
 async def test_first_round_stores_the_source_request_without_the_code(api, monkeypatch, fake_storage):
     models = fake_models(monkeypatch, [DONE])
     sid = (await make_run(api))["run_id"]
-    await send(api, sid, message="Build it", files=[("files", ("spec.pdf", b"%PDF-1.4 fake", "application/pdf"))])
+    await send(api, sid, message="Build it", files=[("files", ("spec.pdf", text_pdf("Opening hours"), "application/pdf"))])
     await wait_agents(sid)
 
     saved = await state(sid)

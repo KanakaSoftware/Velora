@@ -9,3 +9,8 @@ export function attachmentLabel(attachment: Attachment): string {
   if (attachment.kind === 'notes') return attachment.title.trim() || NOTES_FALLBACK_TITLE;
   return attachment.branch ? `${attachment.name}${BRANCH_SEPARATOR}${attachment.branch}` : attachment.name;
 }
+
+/** The uploaded files among the attachments. */
+export function attachedFiles(attachments: Attachment[]): File[] {
+  return attachments.filter((attachment) => attachment.kind === 'doc').map(({ file }) => file);
+}

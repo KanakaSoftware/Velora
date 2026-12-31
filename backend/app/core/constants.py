@@ -15,7 +15,8 @@ MAX_ESTIMATE_POINTS = 100  # a leaf's estimate: 0 to this, 1 decimal place
 PRIORITIES = ("highest", "high", "medium", "low", "lowest")  # Jira's default priorities
 
 # File upload limits
-MAX_FILE_BYTES = 20 * 1024 * 1024  # 20 MB per file (inline_data limit)
+# All files of one message together: they go to the model in one request, about a third larger once encoded.
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 # ── Git repository reading (existing-codebase → spec generation) ──────────────
 # Shallow-clones a repo and feeds a bounded text bundle (tree + source excerpts)

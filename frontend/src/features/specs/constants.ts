@@ -42,6 +42,7 @@ export const SPEC_CHANGES_COPY = {
   specsUpdated: 'Specs updated',
   empty: "Describe a change and we'll update the specs. We may ask a question first.",
   send: 'Send',
+  attach: 'Attach files',
   notSent: 'Not sent',
   retry: 'Retry',
   feedbackPlaceholder: 'Describe a change to the spec…',

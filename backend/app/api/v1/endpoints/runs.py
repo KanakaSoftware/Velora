@@ -201,7 +201,7 @@ async def post_message(
     repo_branch: Annotated[str | None, Form(description="Branch of repo_url; defaults to the repository's default branch")] = None,
     repo_token: Annotated[str | None, Form(description="Token for a private repo_url (used once, never stored or logged)")] = None,
     answer: Annotated[str | None, Form(description="Answer to the pending question")] = None,
-    feedback: Annotated[str | None, Form(description="Feedback on the generated documents")] = None,
+    feedback: Annotated[str | None, Form(description="Feedback on the generated documents; optional with files")] = None,
 ):
     """Send the first request, an answer or feedback. The run's status decides which is accepted.
     Pick my Brain works on it in the background (qna_running); poll /status for the question."""
@@ -230,7 +230,8 @@ async def post_message(
             await workflow_service.send_answer(db, run, answer)
 
         elif run.status in (RunStatus.SPEC_READY, RunStatus.TASKS_FINALIZED):
-            if feedback is None or message or repo_url or has_setup or answer is not None:
+            feedback = (feedback or "").strip()
+            if not (feedback or files) or message or repo_url or has_setup or answer is not None:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Send feedback to change the documents.")
             await workflow_service.send_feedback(db, run, feedback, files)
 

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { savedTags } from '@/features/runs/lib/answerNotes';
 import { FINAL_CHECK_COPY } from '@/features/runs/constants';
 import { checkActions, isFinalCheck } from '@/features/runs/lib/checkTurn';
+import { unreadImagesNote } from '@/features/runs/lib/unreadImages';
 import { isModelErrorCode } from '@/features/runs/lib/latestError';
 import { OpenSettingsLink } from '@/features/settings/components/OpenSettingsLink';
 import type { ChatEntry } from '@/types/api';
@@ -42,6 +43,18 @@ function AssistantRow({ children }: { children: ReactNode }) {
         {SPEC_CHANGES_COPY.assistantInitial}
       </span>
       <div className="min-w-0 flex-1 pt-0.5 wrap-anywhere whitespace-pre-wrap">{children}</div>
+    </div>
+  );
+}
+
+/** A change request with the names of its files, which take the text's place when there is none. */
+function FeedbackBubble({ text, fileNames, note }: { text: string; fileNames: string[]; note?: string | null }) {
+  const files = fileNames.join(', ');
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <UserBubble>{text || files}</UserBubble>
+      {text && files && <p className="ml-10 text-xs wrap-anywhere text-muted-foreground">{files}</p>}
+      {note && <p className="ml-10 text-xs wrap-anywhere text-muted-foreground">{note}</p>}
     </div>
   );
 }
@@ -105,7 +118,13 @@ function QuestionRow({ entry, actions }: { entry: ChatEntry; actions?: OpenActio
 function Entry({ entry, actions }: { entry: ChatEntry; actions?: OpenActions }) {
   switch (entry.kind) {
     case 'feedback':
-      return <UserBubble>{entry.content}</UserBubble>;
+      return (
+        <FeedbackBubble
+          text={entry.content}
+          fileNames={entry.attachments?.map(({ name }) => name) ?? []}
+          note={unreadImagesNote(entry)}
+        />
+      );
     case 'answer':
       return <AnswerBubble entry={entry} />;
     case 'question':
@@ -160,7 +179,7 @@ export function ChangeThread({ groups, pending, busyLabel, awaitingAnswer, onRet
       ))}
       {pending && (
         <div className="flex flex-col items-end gap-1">
-          <UserBubble>{pending.text}</UserBubble>
+          <FeedbackBubble text={pending.text} fileNames={pending.files.map(({ name }) => name)} />
           {pending.failed && (
             <div className="flex items-center gap-2 text-xs text-danger-text">
               {SPEC_CHANGES_COPY.notSent}

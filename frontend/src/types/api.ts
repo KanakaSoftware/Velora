@@ -43,8 +43,8 @@ export type FailedStep = 'qna' | 'spec';
 export type StepKey = 'setup' | 'qna' | 'specs' | 'tasks';
 export type StepState = 'not_started' | 'current' | 'done';
 export type ChatRole = 'user' | 'ai' | 'system';
-/** `model_error` and `model_output_error` mean the AI model failed. */
-export const MODEL_ERROR_CODES = ['model_error', 'model_output_error'] as const;
+/** Codes that mean the AI model failed; `files_unreadable`: it couldn't read the uploaded files. */
+export const MODEL_ERROR_CODES = ['model_error', 'model_output_error', 'files_unreadable'] as const;
 export type ModelErrorCode = (typeof MODEL_ERROR_CODES)[number];
 export type ErrorCode = 'qna_failed' | 'spec_failed' | 'interrupted' | 'tasks_failed' | ModelErrorCode;
 export type NeedsAttentionReason = 'failed' | 'waiting_for_answer' | 'task_draft';
@@ -153,6 +153,8 @@ export interface ChatEntry {
   content: string;
   created_at: IsoTimestamp;
   attachments?: ChatAttachment[];
+  /** Documents whose pictures the model couldn't read. */
+  unread_images?: string[];
   repo_url?: string;
   repo_branch?: string;
   recommendation?: string;

@@ -32,6 +32,9 @@ ERROR_TEXTS: dict[str, str] = {
     ),
 }
 
+# error_code when the model couldn't read the uploaded files; its text names them.
+FILES_UNREADABLE = "files_unreadable"
+
 # Text of the `interrupted` error entry when the server stopped task card creation (the run isn't failed).
 TASKS_INTERRUPTED_TEXT = "Creating task cards was interrupted. Please try again."
 
@@ -80,10 +83,13 @@ def make_request_entry(
     attachments: list[dict] | None = None,
     repo_url: str | None = None,
     repo_branch: str | None = None,
+    unread_images: list[str] | None = None,
 ) -> dict:
+    """unread_images: names of the documents whose pictures the model can't read."""
     return _entry(
         stage_no, "user", "request", content,
         attachments=attachments or None, repo_url=repo_url, repo_branch=repo_branch,
+        unread_images=unread_images or None,
     )
 
 
@@ -125,8 +131,13 @@ def make_reply_entry(stage_no: int, content: str) -> dict:
     return _entry(stage_no, "ai", "reply", content)
 
 
-def make_feedback_entry(stage_no: int, content: str, attachments: list[dict] | None = None) -> dict:
-    return _entry(stage_no, "user", "feedback", content, attachments=attachments or None)
+def make_feedback_entry(
+    stage_no: int, content: str, attachments: list[dict] | None = None, unread_images: list[str] | None = None
+) -> dict:
+    return _entry(
+        stage_no, "user", "feedback", content,
+        attachments=attachments or None, unread_images=unread_images or None,
+    )
 
 
 def make_output_entry(stage_no: int, documents: list[dict]) -> dict:

@@ -1,20 +1,20 @@
 import { useState, type Ref } from 'react';
 import { ArrowRight, Plus } from 'lucide-react';
-import { useDropzone, type FileRejection } from 'react-dropzone';
 import { useInterval, useMediaQuery } from 'usehooks-ts';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  ACCEPTED_DOC_TYPES,
   COMPOSER_COPY,
   COMPOSER_PLACEHOLDERS,
   COMPOSER_TEXT_MAX_HEIGHT,
   PLACEHOLDER_ROTATE_MS,
 } from '@/constants/composer';
+import { useFilePicker } from '@/hooks/useFilePicker';
 import { cn } from '@/lib/utils';
 import type { Attachment } from '@/types/attachments';
 import { AddSourceMenu } from './AddSourceMenu';
 import { AttachmentChip } from './AttachmentChip';
+import { FileProblem } from './FileProblem';
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -55,24 +55,13 @@ export function PromptComposer({
   disabled = false,
 }: Props) {
   const [focused, setFocused] = useState(false);
-  const [hasRejectedFiles, setHasRejectedFiles] = useState(false);
   const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const placeholder = useRotatingPlaceholder(placeholders, focused || reducedMotion);
 
   const hasRepository = attachments.some(({ kind }) => kind === 'repo');
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !disabled;
 
-  function handleDrop(accepted: File[], rejected: FileRejection[]) {
-    setHasRejectedFiles(rejected.length > 0);
-    accepted.forEach((file) => onAddAttachment({ id: crypto.randomUUID(), kind: 'doc', file }));
-  }
-
-  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
-    accept: ACCEPTED_DOC_TYPES,
-    noClick: true,
-    noKeyboard: true,
-    onDrop: handleDrop,
-  });
+  const { getRootProps, getInputProps, isDragActive, open, problem } = useFilePicker({ attachments, onAdd: onAddAttachment });
 
   return (
     <div className="w-full">
@@ -145,11 +134,7 @@ export function PromptComposer({
           )}
         </div>
       </div>
-      {hasRejectedFiles && (
-        <p role="alert" className="mt-2.5 rounded-banner bg-warn-soft px-3.5 py-2.5 text-sm text-warn-soft-foreground">
-          {COMPOSER_COPY.rejectedFiles}
-        </p>
-      )}
+      <FileProblem message={problem} />
     </div>
   );
 }

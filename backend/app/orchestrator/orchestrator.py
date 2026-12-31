@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import io
 import json
 import time
 from dataclasses import dataclass, field
@@ -12,12 +11,12 @@ from sqlalchemy import select
 from google.adk.agents import LlmAgent
 from google.adk.workflow import Workflow, node
 from google.genai import types as genai_types
-from pypdf import PdfReader
 
 from app.core.constants import HOURS_PER_DAY, MAX_JUDGE_RETRIES
 from app.core.llm import build_model, supports_images, supports_pdf
 from app.core.logging_config import get_logger, bind_request_context
 from app.core.parsing import run_agent_with_schema_retry
+from app.core.user_errors import may_be_caused_by_files
 from app.judge.judge import judge_agent
 from app.judge.schemas import JudgeVerdict
 from app.orchestrator.hitl import GetInput
@@ -33,6 +32,7 @@ from app.schemas.messages import make_answer_entry, make_output_entry, make_ques
 from app.services.document_checks import syntax_problems
 from app.services.scheduler import working_days_between
 from app.services.storage import build_storage_key, get_storage
+from app.services.uploads import PDF_MIME, ChangeFilesUnread, UploadsUnreadable, is_optional, pdf_text
 
 logger = get_logger(__name__)
 
@@ -123,54 +123,96 @@ def _run_hash(node_input: str) -> str:
 
 
 
-def _pdf_text(data: bytes) -> str:
-    """Text of a PDF, extracted in code for a model that can't read PDFs."""
-    return "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(data)).pages).strip()
-
-
-async def _restore_file_parts(ctx) -> tuple[list[genai_types.Part], list[str]]:
-    """Load the uploaded files listed in session state (_uploaded_file_keys) from storage.
-    Returns the parts for doc_reader and the text of PDFs the model can't read; images
-    the model can't read are skipped."""
-    entries = ctx.state.get("_uploaded_file_keys")
+async def _restore_file_parts(entries: list[dict]) -> tuple[list[genai_types.Part], list[str], list[str]]:
+    """Load the uploaded files listed in `entries` (StoredUploads.file_keys) from storage.
+    Returns the parts for doc_reader, the names of the files in them, and the text of PDFs the
+    model can't read. Images stored before entries had `standalone` are skipped when the model
+    isn't known to read them, as when their run started."""
     if not entries:
-        return [], []
+        return [], [], []
     parts: list[genai_types.Part] = []
+    names: list[str] = []
     pdf_texts: list[str] = []
     skipped_images: list[str] = []
     read_pdf, read_images = supports_pdf(), supports_images()
+    storage = await get_storage()
+    for entry in entries:
+        if "text" in entry:
+            parts.append(genai_types.Part(text=entry["text"]))
+            continue
+        if storage is None:
+            raise RuntimeError("Document storage is not configured.")
+        mime_type = entry["mime_type"]
+        if mime_type.startswith("image/") and not read_images and "standalone" not in entry:
+            skipped_images.append(entry["key"].rsplit("/", 1)[-1])
+            continue
+        data = await storage.read(entry["key"])
+        if mime_type == PDF_MIME and not read_pdf:
+            pdf_texts.append(await asyncio.to_thread(pdf_text, data))
+            continue
+        parts.append(genai_types.Part(inline_data=genai_types.Blob(mime_type=mime_type, data=data)))
+        names.append(entry.get("name") or entry["key"].rsplit("/", 1)[-1])
+    if skipped_images:
+        logger.warning("orchestrator.images_skipped", reason="model can't read images", files=skipped_images)
+    logger.debug(
+        "orchestrator.file_parts_restored",
+        count=len(parts),
+        pdfs_as_text=len(pdf_texts),
+        mime_types=[e["mime_type"] for e in entries if "key" in e],
+    )
+    return parts, names, pdf_texts
+
+
+async def _read_documents(ctx, entries: list[dict]) -> str:
+    """The text of the round's PDFs and pictures. Raises UploadsUnreadable when the model returns
+    nothing or fails in a way the files may have caused, so no document is written without them."""
+    parts, names, texts = await _restore_file_parts(entries)
+    if not names:
+        return "\n\n".join(texts)
+
+    logger.info("orchestrator.doc_reader.start", binary_file_count=len(names))
+    t_doc = time.perf_counter()
+    reader_input = genai_types.Content(
+        role="user",
+        # Binaries plus their label parts, in upload order.
+        parts=[genai_types.Part(text="Extract all text from the attached file(s)."), *parts],
+    )
     try:
-        storage = await get_storage()
-        for entry in entries:
-            if "key" in entry:
-                if storage is None:
-                    raise RuntimeError("Document storage is not configured.")
-                mime_type = entry["mime_type"]
-                if mime_type.startswith("image/") and not read_images:
-                    skipped_images.append(entry["key"].rsplit("/", 1)[-1])
-                    continue
-                data = await storage.read(entry["key"])
-                if mime_type == "application/pdf" and not read_pdf:
-                    pdf_texts.append(_pdf_text(data))
-                    continue
-                parts.append(genai_types.Part(inline_data=genai_types.Blob(mime_type=mime_type, data=data)))
-            elif "text" in entry:
-                parts.append(genai_types.Part(text=entry["text"]))
-        if skipped_images:
-            logger.warning("orchestrator.images_skipped", reason="model can't read images", files=skipped_images)
-        logger.debug(
-            "orchestrator.file_parts_restored",
-            count=len(parts),
-            pdfs_as_text=len(pdf_texts),
-            mime_types=[e["mime_type"] for e in entries if "key" in e],
-        )
+        extracted = str(await ctx.run_node(doc_reader_agent, reader_input) or "").strip()
     except Exception as exc:
-        logger.error(
-            "orchestrator.file_parts_restore_failed",
-            error=str(exc),
-            exc_info=True,
-        )
-    return parts, pdf_texts
+        if may_be_caused_by_files(exc):
+            raise UploadsUnreadable(names) from exc
+        raise
+    if not extracted:
+        raise UploadsUnreadable(names)
+    logger.info(
+        "orchestrator.doc_reader.done",
+        elapsed_ms=round((time.perf_counter() - t_doc) * 1000, 1),
+        extracted_chars=len(extracted),
+    )
+    return "\n\n".join([*texts, extracted])
+
+
+async def _read_uploads(ctx, session_id: str, entries: list[dict]) -> str:
+    """_read_documents, falling back to the documents' own text when the model can't take their
+    pictures; the chat then says they weren't read. Both attempts are in one node, as in
+    _run_structured, so a replay doesn't send refused pictures again."""
+    skippable = [entry for entry in entries if is_optional(entry)]
+    if not skippable:
+        return await _read_documents(ctx, entries)
+
+    @node(name="uploads_reader", rerun_on_resume=True)
+    async def attempt(ctx, node_input):
+        try:
+            return await _read_documents(ctx, entries)
+        except UploadsUnreadable as exc:
+            logger.warning("orchestrator.document_images_unread", session_id=session_id, error=str(exc.__cause__ or exc))
+        text = await _read_documents(ctx, [entry for entry in entries if not is_optional(entry)])
+        names = list(dict.fromkeys(entry["name"] for entry in skippable if "key" in entry))
+        await runs.set_unread_images(session_id, names)
+        return text
+
+    return await ctx.run_node(attempt, "")
 
 
 def _get_session_id_from_ctx(ctx) -> str | None:
@@ -641,56 +683,13 @@ async def orchestrator_workflow(ctx, node_input):
         is_feedback = "requirements_json" in ctx.state
 
         # ── 0. DOCUMENT PRE-EXTRACTION ────────────────────────────────────────
-        # Only the first round uses the document text (see effective_input below).
-        doc_content = ""
-        if not is_feedback:
-            session_file_parts_raw, doc_parts = await _restore_file_parts(ctx)
-            binary_parts = [p for p in session_file_parts_raw if p.inline_data]
-
-            if binary_parts:
-                logger.info(
-                    "orchestrator.doc_reader.start",
-                    session_id=_session_id,
-                    binary_file_count=len(binary_parts),
-                )
-                t_doc = time.perf_counter()
-                try:
-                    reader_input = genai_types.Content(
-                        role="user",
-                        parts=[
-                            genai_types.Part(text="Extract all text from the attached file(s)."),
-                            *session_file_parts_raw,  # binaries plus their label parts, in upload order
-                        ],
-                    )
-                    extracted = str(await ctx.run_node(doc_reader_agent, reader_input))
-                    elapsed_doc = round((time.perf_counter() - t_doc) * 1000, 1)
-                    if extracted and extracted.strip():
-                        doc_parts.append(extracted.strip())
-                        logger.info(
-                            "orchestrator.doc_reader.done",
-                            session_id=_session_id,
-                            elapsed_ms=elapsed_doc,
-                            extracted_chars=len(extracted.strip()),
-                        )
-                    else:
-                        logger.warning(
-                            "orchestrator.doc_reader.empty_result",
-                            session_id=_session_id,
-                            elapsed_ms=elapsed_doc,
-                        )
-                except Exception as exc:
-                    elapsed_doc = round((time.perf_counter() - t_doc) * 1000, 1)
-                    logger.warning(
-                        "orchestrator.doc_reader.failed",
-                        session_id=_session_id,
-                        elapsed_ms=elapsed_doc,
-                        error=str(exc),
-                        exc_info=True,
-                    )
-            else:
-                logger.debug("orchestrator.doc_reader.skipped_no_binary_files", session_id=_session_id)
-
-            doc_content = "\n\n".join(doc_parts)
+        file_keys = ctx.state.get("_feedback_file_keys" if is_feedback else "_uploaded_file_keys")
+        try:
+            doc_content = await _read_uploads(ctx, _session_id, file_keys or [])
+        except Exception as exc:
+            if not is_feedback:
+                raise
+            raise ChangeFilesUnread from exc
 
         if doc_content:
             logger.debug(
@@ -713,7 +712,9 @@ async def orchestrator_workflow(ctx, node_input):
                 ctx.state["_verdict"] = ""  # falsy → status endpoint won't short-circuit
 
         effective_input = node_input
-        if doc_content and not is_feedback:
+        if doc_content and is_feedback:
+            effective_input = f"{node_input}\n\nUPLOADED DOCUMENT CONTENT:\n{doc_content}"
+        elif doc_content:
             effective_input = (
                 f"UPLOADED DOCUMENT CONTENT:\n{doc_content}\n\n"
                 f"USER MESSAGE: {node_input}"
@@ -1052,7 +1053,7 @@ async def orchestrator_workflow(ctx, node_input):
             existing = ctx.state.get(existing_state_key, "")
             if not existing:
                 return json.dumps(base, indent=2)
-            base["feedback_context"] = node_input
+            base["feedback_context"] = effective_input
             base["feedback_instruction"] = CHANGE_ROUND_INSTRUCTION
             return _with_existing_document(json.dumps(base, indent=2), existing)
 

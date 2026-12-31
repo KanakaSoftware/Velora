@@ -12,7 +12,7 @@ from app.db.base import utcnow
 from app.db.models import FailedStep, Project, Run, RunStatus
 from app.db.session import session_scope
 from app.repositories import projects
-from app.schemas.messages import make_error_entry
+from app.schemas.messages import FILES_UNREADABLE, make_error_entry
 
 logger = get_logger(__name__)
 
@@ -20,7 +20,7 @@ RESTART_INTERRUPTED_ERROR = "Interrupted by a server restart"
 
 
 class MessageAppendConflict(Exception):
-    """append_message lost the optimistic-lock race on every retry."""
+    """A chat write lost the optimistic-lock race on every retry."""
 
 
 async def create_in_project(db: AsyncSession, project_id: str, user_email: str) -> Run:
@@ -141,33 +141,58 @@ async def append_message(
                 if len(same) > nth_in_stage:
                     return same[nth_in_stage]
             entry = {**entry, "seq": len(row.messages) + 1}
-            result = await db.execute(
-                update(Run)
-                .where(Run.session_id == run_id, Run.messages_version == row.messages_version)
-                .values(
-                    messages=[*row.messages, entry],
-                    messages_version=row.messages_version + 1,
-                    updated_at=utcnow(),
-                )
-            )
-            if result.rowcount == 1:
-                await projects.touch(db, row.project_id)
+            if await _save_messages(db, row, [*row.messages, entry]):
                 return entry
         logger.warning("runs.append_message.conflict", run_id=run_id, attempt=attempt)
     raise MessageAppendConflict(run_id)
 
 
+async def set_unread_images(run_id: str, names: list[str], retries: int = 3) -> None:
+    """Add `names` to unread_images on the current stage's request or feedback entry."""
+    for attempt in range(retries + 1):
+        async with session_scope() as db:
+            row = await db.get(Run, run_id)
+            messages = [
+                {**m, "unread_images": list(dict.fromkeys([*m.get("unread_images", []), *names]))}
+                if m["stage_no"] == row.current_stage_no and m["kind"] in ("request", "feedback") else m
+                for m in row.messages
+            ]
+            if await _save_messages(db, row, messages):
+                return
+        logger.warning("runs.set_unread_images.conflict", run_id=run_id, attempt=attempt)
+    raise MessageAppendConflict(run_id)
+
+
+async def _save_messages(db: AsyncSession, row: Run, messages: list[dict]) -> bool:
+    """Replace the run's chat entries; False when they changed since `row` was read."""
+    result = await db.execute(
+        update(Run)
+        .where(Run.session_id == row.session_id, Run.messages_version == row.messages_version)
+        .values(messages=messages, messages_version=row.messages_version + 1, updated_at=utcnow())
+    )
+    if result.rowcount != 1:
+        return False
+    await projects.touch(db, row.project_id)
+    return True
+
+
 async def set_failed(run_id: str, step: FailedStep, message: str, error_code: str | None = None) -> None:
-    """status=failed with failed_step and error, plus one error chat entry."""
+    """status=failed with failed_step and error, plus one error chat entry: error_code's text,
+    or `message` when it names the files the model couldn't read. The entry comes first, because
+    a client that sees the status loads the messages once."""
     async with session_scope() as db:
-        await db.execute(
-            update(Run)
-            .where(Run.session_id == run_id)
-            .values(status=RunStatus.FAILED, failed_step=step, error=message)
-        )
-        await _touch_project_of(db, run_id)
         stage_no = await db.scalar(select(Run.current_stage_no).where(Run.session_id == run_id))
-    await append_message(run_id, make_error_entry(stage_no, error_code or f"{step}_failed"))
+    content = message if error_code == FILES_UNREADABLE else None
+    try:
+        await append_message(run_id, make_error_entry(stage_no, error_code or f"{step}_failed", content))
+    finally:
+        async with session_scope() as db:
+            await db.execute(
+                update(Run)
+                .where(Run.session_id == run_id)
+                .values(status=RunStatus.FAILED, failed_step=step, error=message)
+            )
+            await _touch_project_of(db, run_id)
 
 
 async def mark_interrupted(db: AsyncSession, user_email: str | None = None) -> int:
