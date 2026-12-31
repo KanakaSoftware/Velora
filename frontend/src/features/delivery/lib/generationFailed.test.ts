@@ -28,6 +28,12 @@ describe('failedGeneration', () => {
     expect(failedGeneration([entry(1, { kind: 'error', error_code: 'spec_failed' })], false)).toBeNull();
   });
 
+  it('ignores a change dropped because the model could not read its files', () => {
+    const dropped = entry(3, { kind: 'error', error_code: 'files_unreadable' });
+    expect(failedGeneration([SPECS_OUTPUT, dropped], false)).toBeNull();
+    expect(failedGeneration([TASKS_FAILED, dropped], false)).toBe(TASKS_FAILED);
+  });
+
   it("leaves a failed run's model error to Specs", () => {
     expect(failedGeneration([SPECS_OUTPUT, MODEL_ERROR], true)).toBeNull();
     expect(failedGeneration([SPECS_OUTPUT, TASKS_FAILED], true)).toBe(TASKS_FAILED);

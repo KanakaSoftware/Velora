@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTimeout } from 'usehooks-ts';
-import { CONFLICT_STATUS, errorDetail } from '@/api/errorDetail';
+import { BAD_REQUEST_STATUS, CONFLICT_STATUS, errorDetail, UNPROCESSABLE_STATUS } from '@/api/errorDetail';
 import { DatePicker } from '@/components/common/DatePicker';
 import { ErrorBanner } from '@/components/common/ErrorBanner';
 import { Button } from '@/components/ui/button';
@@ -19,7 +19,6 @@ import { HoursPerPointField } from '@/features/start/components/HoursPerPointFie
 import { NOTE_MAX_LENGTH, type EditSourcesState } from '@/features/start/constants';
 import { buildMessageBody } from '@/features/start/lib/buildRequests';
 import { hoursPerPointError } from '@/features/start/lib/hoursPerPoint';
-import { isUnprocessable } from '@/features/start/lib/unprocessable';
 import { formatDuration, toIsoDate } from '@/lib/dates';
 import { routes } from '@/routes/paths';
 import type { RunOut, UpdateRunBody } from '@/types/api';
@@ -118,7 +117,9 @@ export default function SetupPage() {
       await refetchRun().unwrap().catch(() => undefined);
       navigate(routes.runStage(run.project_id, run.run_id, 'questions'));
     } catch (error) {
-      if (isUnprocessable(error)) return setProblem({ kind: 'unreadable', detail: error.data.detail });
+      // Neither the files nor the repository can be used as they are, so a retry wouldn't help.
+      const sourceProblem = errorDetail(error, BAD_REQUEST_STATUS) ?? errorDetail(error, UNPROCESSABLE_STATUS);
+      if (sourceProblem) return setProblem({ kind: 'unreadable', detail: sourceProblem });
       const detail = readConflict(error);
       setProblem(detail ? { kind: 'conflict', detail } : { kind: 'failed' });
     }

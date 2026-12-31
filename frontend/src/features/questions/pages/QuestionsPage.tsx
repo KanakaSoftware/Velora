@@ -6,6 +6,7 @@ import { ErrorEntryBanner } from '@/features/runs/components/ErrorEntryBanner';
 import { useRunOutlet } from '@/features/runs/hooks/useRunOutlet';
 import { notSavedNote, savedTags } from '@/features/runs/lib/answerNotes';
 import { latestError } from '@/features/runs/lib/latestError';
+import { unreadImagesNote } from '@/features/runs/lib/unreadImages';
 import { useConflictDetail } from '@/features/settings/hooks/useConflictDetail';
 import { useRunRequirement } from '@/features/settings/hooks/useRunRequirement';
 import { routes } from '@/routes/paths';
@@ -50,6 +51,8 @@ export default function QuestionsPage() {
     status?.status ?? run.status,
     status?.stage_no ?? run.current_stage_no,
   );
+  const request = messages.data?.messages.find(({ kind }) => kind === 'request');
+  const imagesNote = request && unreadImagesNote(request);
   const stage = stages.find((view) => view.stage === 'questions');
   const isReadingAnswer = (status?.status ?? run.status) === 'qna_running' && run.current_stage_no === 1;
   const awaitingMessages = submitted !== null && pending?.seq === submitted.question.seq;
@@ -105,6 +108,7 @@ export default function QuestionsPage() {
     <div className="mx-auto w-full px-9 pt-10 pb-12" style={{ maxWidth: CONTENT_MAX_WIDTH }}>
       <h1 className="text-3xl font-semibold tracking-tight">{QUESTIONS_COPY.title}</h1>
       <p className="mt-1 text-muted-foreground">{QUESTIONS_COPY.subtitle}</p>
+      {imagesNote && <p className="mt-2 text-sm text-muted-foreground">{imagesNote}</p>}
       {renderCurrent()}
       <AnsweredHistory items={history} />
     </div>

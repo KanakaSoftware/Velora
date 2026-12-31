@@ -15,6 +15,7 @@ vi.mock('@/features/runs/constants', async (importOriginal) => ({
 const PROJECT_ID = 'project-1';
 const RUN_ID = 'run-1';
 const MODEL_ERROR = "The AI model couldn't complete the request.";
+const FILES_REFUSED = "These files can't be used: scan.pdf (password-protected).";
 const INPUT = { name: 'Clinic', text: 'Build it', attachments: [], startDate: '2026-10-12', endDate: '2026-10-30', hoursPerPoint: 8 };
 
 function StartProbe() {
@@ -24,6 +25,7 @@ function StartProbe() {
       <button onClick={() => void start(INPUT)}>Start</button>
       <output>
         {state.phase} {state.phase === 'done' && state.destination} {state.phase === 'runFailed' && state.error.content}
+        {state.phase === 'filesRefused' && state.detail}
       </output>
     </>
   );
@@ -62,5 +64,18 @@ describe('useStartProject', () => {
 
     expect(await screen.findByText(/running/)).toBeInTheDocument();
     expect(await screen.findByText(expected)).toBeInTheDocument();
+  });
+
+  it('shows why the files were refused', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      (input as Request).url.endsWith(API_PATHS.projectRuns(PROJECT_ID))
+        ? Response.json({ run_id: RUN_ID, run_number: 1 })
+        : Response.json({ detail: FILES_REFUSED }, { status: 400 }),
+    );
+    renderWithProviders(<StartProbe />);
+
+    fireEvent.click(screen.getByText('Start'));
+
+    expect(await screen.findByText(new RegExp(`filesRefused .*scan.pdf`))).toBeInTheDocument();
   });
 });

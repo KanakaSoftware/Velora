@@ -58,7 +58,7 @@ export function SpecChangesPanel({ runId, status, onClose }: Props) {
           pending={pending && { ...pending, failed: pending.failed || mode.kind === 'failed' }}
           busyLabel={busyLabel}
           awaitingAnswer={mode.kind === 'answer' && !sending && !runBlock.blocked}
-          onRetry={retry}
+          onRetry={() => void retry()}
           onAccept={() => void send('answer', ACCEPT_REPLY)}
           onDecline={() => void send('answer', DECLINE_REPLY)}
         />
@@ -70,7 +70,8 @@ export function SpecChangesPanel({ runId, status, onClose }: Props) {
           // Until the thread loads, a sent change couldn't be told apart from the entries already in it.
           canSend={messagesQuery.data !== undefined && !runBlock.blocked}
           blockedReason={runBlock.reason}
-          onSend={(text) => void send(mode.kind === 'answer' ? 'answer' : 'feedback', text)}
+          canAttach={mode.kind === 'feedback'}
+          onSend={(text, files) => send(mode.kind === 'answer' ? 'answer' : 'feedback', text, files)}
         />
       </div>
     </aside>

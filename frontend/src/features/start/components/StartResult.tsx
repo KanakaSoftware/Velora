@@ -57,7 +57,7 @@ export function StartResult({ state, questionsPath, specsPath, detailOnStep, onR
       />
     );
   }
-  if (state.phase === 'unreadable') {
+  if (state.phase === 'unreadable' || state.phase === 'filesRefused') {
     const editSources = (
       <Button type="button" variant="outline" onClick={onEditSources}>
         {copy.editSources}

@@ -59,7 +59,7 @@ describe('PromptComposer', () => {
     expect(await screen.findByText('scope.xlsx')).toBeInTheDocument();
 
     await user.upload(fileInput(), new File(['x'], 'malware.exe'));
-    expect(await screen.findByRole('alert')).toHaveTextContent(COMPOSER_COPY.rejectedFiles);
+    expect(await screen.findByRole('alert')).toHaveTextContent(COMPOSER_COPY.unsupportedFiles('malware.exe'));
     expect(screen.queryByText('malware.exe')).not.toBeInTheDocument();
   });
 

@@ -3,6 +3,7 @@
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator
+from http import HTTPStatus
 from secrets import token_hex
 
 import structlog
@@ -118,22 +119,54 @@ def _chain(exc: BaseException | None) -> Iterator[BaseException]:
         exc = inner if isinstance(inner, BaseException) else exc.__cause__
 
 
+def find_error(exc: BaseException | None, types: type | tuple[type, ...]) -> BaseException | None:
+    """The first exception of `types` in the chain."""
+    return next((e for e in _chain(exc) if isinstance(e, types)), None)
+
+
 def _own_message(exc: BaseException) -> str | None:
     """The message of an error we wrote for users, anywhere in the chain."""
     from app.services.git_reader import GitReadError  # imported here: services sit above app.core
     from app.services.storage import StorageFileMissing, StorageSettingsUnreadable
     from app.services.task_generation import TaskGenerationError
+    from app.services.uploads import UploadsUnreadable
 
     own = (
         GitReadError, TaskGenerationError, ModelNotConfigured, ModelSettingsUnreadable,
-        StorageSettingsUnreadable, StorageFileMissing,
+        StorageSettingsUnreadable, StorageFileMissing, UploadsUnreadable,
     )
-    return next((str(e) for e in _chain(exc) if isinstance(e, own)), None)
+    error = find_error(exc, own)
+    return str(error) if error else None
 
 
 def _litellm_error(exc: BaseException) -> BaseException | None:
     """The first LiteLLM exception in the chain."""
     return next((e for e in _chain(exc) if type(e).__module__.startswith("litellm")), None)
+
+
+def is_request_refused(exc: BaseException) -> bool:
+    """The model's provider rejected the request's content, not the key, the context size or the content policy."""
+    import litellm
+    from google.genai.errors import ClientError
+
+    if find_error(exc, (litellm.ContextWindowExceededError, litellm.ContentPolicyViolationError)):
+        return False
+    if find_error(exc, (litellm.BadRequestError, litellm.UnprocessableEntityError)):
+        return True
+    gemini_error = find_error(exc, ClientError)  # ADK's own Gemini class; a wrong key is a 400 there too
+    return gemini_error is not None and gemini_error.code == HTTPStatus.BAD_REQUEST and "API key" not in str(gemini_error)
+
+
+def may_be_caused_by_files(exc: BaseException) -> bool:
+    """Whether the same request could work with fewer files: it was refused, was too long or was blocked.
+    Not every server refuses a picture with a 400: OpenRouter answers 404, llama.cpp and Ollama 500."""
+    import litellm
+
+    return is_request_refused(exc) or find_error(exc, (
+        litellm.ContextWindowExceededError, litellm.ContentPolicyViolationError,
+        litellm.NotFoundError, litellm.InternalServerError,
+        litellm.APIError,  # other codes, such as 413 (request too large)
+    )) is not None
 
 
 # ── Model ────────────────────────────────────────────────────────────────

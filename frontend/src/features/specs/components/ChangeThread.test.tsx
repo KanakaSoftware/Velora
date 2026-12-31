@@ -53,6 +53,12 @@ describe('ChangeThread', () => {
     expect(screen.getByText(reply.content)).toBeInTheDocument();
   });
 
+  it("shows a change's files and whose pictures weren't read", () => {
+    renderThread([{ ...FEEDBACK, attachments: [{ name: 'brd.docx' }, { name: 'scan.pdf' }], unread_images: ['brd.docx'] }], false);
+    expect(screen.getByText('brd.docx, scan.pdf')).toBeInTheDocument();
+    expect(screen.getByText(/Some pictures in brd\.docx weren't read/)).toBeInTheDocument();
+  });
+
   it('accepts the open check turn', async () => {
     const user = userEvent.setup();
     const onAccept = renderThread([FEEDBACK, PERMISSION], true);

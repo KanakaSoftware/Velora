@@ -1,10 +1,9 @@
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
-import { useDropzone } from 'react-dropzone';
 import { AddSourceMenu } from '@/components/common/AddSourceMenu';
+import { FileProblem } from '@/components/common/FileProblem';
 import { SourceRow } from '@/components/common/SourceRow';
 import { Button } from '@/components/ui/button';
-import { ACCEPTED_DOC_TYPES, COMPOSER_COPY } from '@/constants/composer';
+import { useFilePicker } from '@/hooks/useFilePicker';
 import { attachmentLabel } from '@/lib/attachments';
 import type { Attachment } from '@/types/attachments';
 import { SETUP_COPY } from '../constants';
@@ -34,17 +33,7 @@ export function SourcesBlock({
   onClearDescription,
   sent,
 }: Props) {
-  const [hasRejectedFiles, setHasRejectedFiles] = useState(false);
-  const { getInputProps, open } = useDropzone({
-    accept: ACCEPTED_DOC_TYPES,
-    noClick: true,
-    noDrag: true,
-    noKeyboard: true,
-    onDrop: (accepted, rejected) => {
-      setHasRejectedFiles(rejected.length > 0);
-      accepted.forEach((file) => onAdd({ id: crypto.randomUUID(), kind: 'doc', file }));
-    },
-  });
+  const { getInputProps, open, problem } = useFilePicker({ attachments, onAdd, dialogOnly: true });
 
   const hasDescription = description.trim().length > 0;
   const rows = editable
@@ -96,11 +85,7 @@ export function SourcesBlock({
           </ul>
         )}
       </div>
-      {hasRejectedFiles && (
-        <p role="alert" className="mt-2.5 rounded-banner bg-warn-soft px-3.5 py-2.5 text-sm text-warn-soft-foreground">
-          {COMPOSER_COPY.rejectedFiles}
-        </p>
-      )}
+      <FileProblem message={problem} />
     </section>
   );
 }

@@ -1,5 +1,6 @@
+import { attachedFiles } from '@/lib/attachments';
 import type { SendMessageBody } from '@/types/api';
-import type { Attachment, DocAttachment, NotesAttachment, RepoAttachment } from '@/types/attachments';
+import type { Attachment, NotesAttachment, RepoAttachment } from '@/types/attachments';
 import { NOTE_ELLIPSIS, NOTE_MAX_LENGTH } from '../constants';
 import { composeFirstMessage } from './composeFirstMessage';
 
@@ -33,7 +34,6 @@ export interface RunSetup {
 /** The multipart fields of the first `POST /runs/{id}/messages`. */
 export function buildMessageBody(text: string, attachments: Attachment[], setup: RunSetup): SendMessageBody {
   const notes: NotesAttachment[] = ofKind(attachments, 'notes');
-  const docs: DocAttachment[] = ofKind(attachments, 'doc');
   const repo: RepoAttachment | undefined = ofKind(attachments, 'repo')[0];
   return {
     start_date: setup.startDate,
@@ -41,7 +41,7 @@ export function buildMessageBody(text: string, attachments: Attachment[], setup:
     note: setup.note,
     hours_per_point: setup.hoursPerPoint,
     message: composeFirstMessage(text, notes) || undefined,
-    files: docs.map(({ file }) => file),
+    files: attachedFiles(attachments),
     repo_url: repo?.url,
     repo_branch: repo?.branch,
     repo_token: repo?.token,

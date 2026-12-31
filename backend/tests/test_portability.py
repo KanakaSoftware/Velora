@@ -1,11 +1,10 @@
 """Tests for model choice, startup checks, model capabilities, schema retry and storage."""
 
-import litellm  # noqa: F401  (imported now: its import reloads .env, which would undo delenv below)
+import litellm  # (imported now: its import reloads .env, which would undo delenv below)
 import pytest
 from google.adk.models.google_llm import Gemini
 from google.adk.models.lite_llm import LiteLlm
 from pydantic import ValidationError
-from structlog.testing import capture_logs
 
 from app.agents.task_extractor.agent import task_extractor_agent
 from app.core import llm
@@ -15,32 +14,20 @@ from app.judge.judge import judge_agent
 from app.orchestrator import orchestrator as orch
 from app.orchestrator.planner import AGENT_REGISTRY
 from app.orchestrator.schemas import ReplyIntent
+from app.services import uploads
 from app.services.storage import ObjectStorage
-from tests.support import DONE, fake_models, question, requires_db
+from tests.support import DONE, fake_models, question, requires_db, text_pdf
+from tests.test_persistence import docx_with_image
 from tests.test_projects_runs_chat import OWNER, kinds, load_run, make_run, send
 
 OPENROUTER_MODEL = "openrouter/anthropic/claude-sonnet-4.5"
 
 
-def text_pdf(text: str) -> bytes:
-    """A one-page PDF whose text layer is `text`."""
-    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
-        b" /Resources << /Font << /F1 5 0 R >> >> >>",
-        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
-    out, offsets = b"%PDF-1.4\n", []
-    for n, body in enumerate(objects, 1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n" % n + body + b"\nendobj\n"
-    xref = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
-    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+def text_only_model(monkeypatch) -> None:
+    """A model that isn't known to read PDFs or pictures."""
+    for module in (orch, uploads):
+        monkeypatch.setattr(module, "supports_pdf", lambda: False)
+    monkeypatch.setattr(orch, "supports_images", lambda: False)
 
 
 def request_text(request) -> str:
@@ -98,24 +85,49 @@ def test_startup_check_reports_missing_provider_key(monkeypatch):
 # ── 3. doc_reader by model capability ─────────────────────────────────────────
 
 @requires_db
-async def test_pdf_as_text_and_images_skipped_when_model_cannot_read_them(api, monkeypatch, fake_storage):
+async def test_pdf_as_text_and_document_images_unread_when_model_cannot_read_them(api, monkeypatch, fake_storage):
     models = fake_models(monkeypatch, [question("Which database?")])
-    monkeypatch.setattr(orch, "supports_pdf", lambda: False)
-    monkeypatch.setattr(orch, "supports_images", lambda: False)
+    text_only_model(monkeypatch)
+    monkeypatch.setattr(uploads, "known_without_images", lambda: True)
     sid = (await make_run(api))["run_id"]
     files = [
         ("files", ("spec.pdf", text_pdf("Opening hours 9 to 5"), "application/pdf")),
-        ("files", ("photo.png", b"\x89PNG fake", "image/png")),
+        ("files", ("brd.docx", docx_with_image(), "application/octet-stream")),
     ]
 
-    with capture_logs() as logs:
-        resp = await send(api, sid, message="Build it", files=files)
+    resp = await send(api, sid, message="Build it", files=files)
 
     assert resp.status_code == 200, resp.text
     assert models["doc_reader"].calls == 0  # nothing left for the model to read
-    assert "UPLOADED DOCUMENT CONTENT:\\nOpening hours 9 to 5" in request_text(models["pick_my_brain"].requests[0])
-    skipped = [e for e in logs if e["event"] == "orchestrator.images_skipped"]
-    assert skipped and skipped[0]["files"] == ["photo.png"]
+    asked = request_text(models["pick_my_brain"].requests[0])
+    assert "UPLOADED DOCUMENT CONTENT:\\nOpening hours 9 to 5" in asked and "Requirements with a diagram" in asked
+    assert (await load_run(sid)).messages[0]["unread_images"] == ["brd.docx"]
+
+
+@requires_db
+async def test_uploaded_picture_is_sent_to_a_model_litellm_does_not_list(api, monkeypatch, fake_storage):
+    models = fake_models(monkeypatch, [question("Which database?")])
+    text_only_model(monkeypatch)
+    sid = (await make_run(api))["run_id"]
+
+    await send(api, sid, message="Build it", files=[("files", ("photo.png", b"png", "image/png"))])
+
+    blobs = [p.inline_data for c in models["doc_reader"].requests[0].contents for p in c.parts if p.inline_data]
+    assert [(b.mime_type, b.data) for b in blobs] == [("image/png", b"png")]
+
+
+@pytest.mark.parametrize(("model", "listed", "known"), [
+    ("openai/model", {"model": {"supports_vision": False}}, True),
+    ("groq/model", {"groq/model": {"supports_vision": False}}, True),
+    ("openai/model", {"model": {"supports_vision": True}}, False),
+    ("openai/model", {"model": {}}, False),  # listed, but left blank
+    ("openai/google/gemma-4-e4b", {}, False),  # not listed, e.g. a local model
+    ("gemini-2.5-flash", {}, False),
+])
+def test_only_a_clear_no_means_the_model_reads_no_images(monkeypatch, model, listed, known):
+    monkeypatch.setattr(settings, "DEFAULT_MODEL", model)
+    monkeypatch.setattr(litellm, "model_cost", listed)
+    assert llm.known_without_images() is known
 
 
 @requires_db

@@ -1,5 +1,6 @@
 import { skipToken } from '@reduxjs/toolkit/query/react';
 import { useRef, useState } from 'react';
+import { BAD_REQUEST_STATUS, errorDetail } from '@/api/errorDetail';
 import { useCreateProjectMutation, useCreateRunMutation } from '@/features/projects/api/projectsApi';
 import { useGetMessagesQuery, useSendMessageMutation } from '@/features/runs/api/messagesApi';
 import { useRunStatus } from '@/features/runs/hooks/useRunStatus';
@@ -27,6 +28,8 @@ export type StartState =
   | { phase: 'done'; destination: 'questions' | 'specs' }
   /** 422: the backend couldn't read the repository. The run stays `created`. */
   | { phase: 'unreadable'; detail: string }
+  /** 400: some files can't be used. The run stays `created`. */
+  | { phase: 'filesRefused'; detail: string }
   /** 409: a setting the run needs is missing or unreadable. */
   | { phase: 'blocked'; detail: string }
   | { phase: 'failed' }
@@ -106,6 +109,8 @@ export function useStartProject(existingProjectId?: string) {
     } catch (error) {
       const isMessageStep = Boolean(created.current.runId);
       if (isMessageStep && isUnprocessable(error)) return setState({ phase: 'unreadable', detail: error.data.detail });
+      const filesDetail = isMessageStep && errorDetail(error, BAD_REQUEST_STATUS);
+      if (filesDetail) return setState({ phase: 'filesRefused', detail: filesDetail });
       const detail = readConflict(error);
       setState(detail ? { phase: 'blocked', detail } : { phase: 'failed' });
     }

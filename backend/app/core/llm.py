@@ -244,6 +244,18 @@ def supports_images() -> bool:
     return _supports("supports_vision")
 
 
+def known_without_images() -> bool:
+    """LiteLLM lists the step's model as unable to read images. False when it doesn't list the model
+    or leaves this blank, which supports_images() can't tell apart from a no."""
+    name = _model_name()
+    if not name or "/" not in name:  # no model, or one of ADK's own classes
+        return False
+    import litellm
+
+    listed = litellm.model_cost.get(name) or litellm.model_cost.get(name.split("/", 1)[1]) or {}
+    return listed.get("supports_vision") is False
+
+
 def _supports(check: str) -> bool:
     """Ask LiteLLM for provider/model names (False for a model it doesn't know);
     plain names (ADK's own classes) are assumed capable."""

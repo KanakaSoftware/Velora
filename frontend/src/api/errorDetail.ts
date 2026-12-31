@@ -4,7 +4,7 @@ export const UNAUTHORIZED_STATUS = 401;
 export const TOO_MANY_REQUESTS_STATUS = 429;
 /** HTTP status of a request the resource's current state doesn't allow. */
 export const CONFLICT_STATUS = 409;
-/** The backend answers 400 when a settings test fails on save. */
+/** The backend answers 400 when a settings test fails on save, and when uploaded files can't be used. */
 export const BAD_REQUEST_STATUS = 400;
 /** A missing resource, e.g. a document saved in a storage the user no longer uses. */
 export const NOT_FOUND_STATUS = 404;

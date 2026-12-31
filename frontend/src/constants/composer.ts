@@ -10,15 +10,19 @@ export const COMPOSER_PLACEHOLDERS = [
   'Add your repository so we can read the code…',
 ] as const;
 
-/** MIME type → extensions, in the shape `react-dropzone` expects. Browsers often leave `.md` untyped, so extensions decide. */
-export const ACCEPTED_DOC_TYPES = {
-  'application/msword': ['.doc'],
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
-  'application/pdf': ['.pdf'],
-  'text/markdown': ['.md'],
-  'text/plain': ['.txt'],
-} as const;
+/** Every file type the backend reads; its list is MIME_BY_SUFFIX in `uploads.py`. */
+export const ACCEPTED_FILE_EXTENSIONS = [
+  '.docx', '.xlsx', '.pdf',
+  '.png', '.jpg', '.jpeg', '.webp', '.gif',
+  '.md', '.txt', '.csv', '.json', '.yaml', '.yml', '.xml', '.toml', '.ini', '.sql', '.sh',
+  '.html', '.css', '.js', '.jsx', '.ts', '.tsx', '.py',
+] as const;
+
+const MAX_UPLOAD_MB = 20;
+/** All files of one message together, as in the backend. */
+export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+/** A larger picture inside a Word or Excel file is skipped; MAX_EMBEDDED_IMAGE_BYTES in the backend. */
+export const MAX_EMBEDDED_IMAGE_MB = 4;
 
 export const NOTES_FALLBACK_TITLE = 'Meeting notes';
 
@@ -34,10 +38,13 @@ export const COMPOSER_COPY = {
   send: 'Start',
   removeAttachment: 'Remove',
   dropOverlay: 'Drop files to add them',
-  rejectedFiles: 'Only .doc, .docx, .xlsx, .pdf, .md and .txt files can be added.',
+  unsupportedFiles: (names: string) =>
+    `These files can't be added: ${names}. Use Word (.docx), Excel (.xlsx), PDF, images, or text and code files.`,
+  tooLargeFiles: (names: string) =>
+    `These files don't fit: ${names}. All files in one message can be up to ${MAX_UPLOAD_MB} MB together.`,
   menu: {
     notes: { label: 'Paste meeting notes', hint: 'From a call, Slack or a transcript' },
-    document: { label: 'Upload an FRD or document', hint: '.docx, .xlsx, .pdf, .md · or drop files on the box' },
+    document: { label: 'Upload an FRD or document', hint: `Word, Excel, PDF, images, text · up to ${MAX_UPLOAD_MB} MB in total` },
     repository: { label: 'Add a repository', hint: 'Git link · public or private' },
     repositoryTaken: 'One repository per run for now',
   },
